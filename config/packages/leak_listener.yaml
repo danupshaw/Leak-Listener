@@ -1,177 +1,180 @@
-# Add to /config/packages/leak_listener.yaml (packages must be enabled).
-# Household-specific service names: verify before installation.
+# For this HA installation: homeassistant.packages uses !include_dir_merge_named packages/.
+# The outer key is the package name, not a second integration.
 leak_listener:
-  battery_threshold: 20
-  reminder_minutes: 5
-  offline_minutes: 10
-  stale_hours: 48
-  exclude: []
+  # Add to /config/packages/leak_listener.yaml (packages must be enabled).
+  # Household-specific service names: verify before installation.
+  leak_listener:
+    battery_threshold: 20
+    reminder_minutes: 5
+    offline_minutes: 10
+    stale_hours: 48
+    exclude: []
 
-input_boolean:
-  leak_listener_mute_phone:
-    name: Mute iPhone alerts
-    icon: mdi:cellphone
-  leak_listener_mute_text:
-    name: Mute backup text
-    icon: mdi:message-text
-  leak_listener_mute_alexa:
-    name: Mute Alexa announcements
-    icon: mdi:speaker-message
-  leak_listener_mute_tablet:
-    name: Mute Salon tablet alerts
-    icon: mdi:tablet
-  leak_listener_watchdog_alerted:
-    name: Leak Listener watchdog warning sent
-  leak_listener_flash:
-    name: Leak Listener light flashing
-    icon: mdi:lightbulb-alert
-    initial: false
+  input_boolean:
+    leak_listener_mute_phone:
+      name: Mute iPhone alerts
+      icon: mdi:cellphone
+    leak_listener_mute_text:
+      name: Mute backup text
+      icon: mdi:message-text
+    leak_listener_mute_alexa:
+      name: Mute Alexa announcements
+      icon: mdi:speaker-message
+    leak_listener_mute_tablet:
+      name: Mute Salon tablet alerts
+      icon: mdi:tablet
+    leak_listener_watchdog_alerted:
+      name: Leak Listener watchdog warning sent
+    leak_listener_flash:
+      name: Leak Listener light flashing
+      icon: mdi:lightbulb-alert
+      initial: false
 
-automation:
-  - id: leak_listener_delivery
-    alias: Leak Listener - Deliver incident and health alerts
-    description: Independent notification channels; monitor and incident state are managed by Leak Listener.
-    mode: parallel
-    max: 50
-    triggers:
-      - trigger: event
-        event_type: leak_listener_alert
-    variables:
-      notice: "{{ trigger.event.data }}"
-      # Leave empty until specific compatible lights have been chosen and tested.
-      flash_entities: []
-      phone_tag: "{{ 'leak-listener-' ~ (notice.incident_id or notice.entity_id) }}"
-      persistent_id: "{{ 'leak_listener_' ~ (notice.incident_id if notice.kind in ['leak','reminder','restart','dry','removed','retired'] and notice.incident_id else notice.entity_id) }}"
-      phone_actions: >-
-        {% set open = {'action':'URI','title':'Open Leak Listener','uri':'/leak-sensors/overview'} %}
-        {% if notice.critical and notice.incident_id %}
-          {{ [open, {'action':'LEAK_LISTENER_ACK:' ~ notice.incident_id,'title':'Acknowledge'}, {'action':'LEAK_LISTENER_LIGHTS:' ~ notice.incident_id,'title':'Silence lights'}, {'action':'LEAK_LISTENER_SNOOZE:' ~ notice.incident_id,'title':'Remind me later'}] }}
-        {% else %}
-          {{ [open] }}
-        {% endif %}
-    actions:
-      - parallel:
-          - sequence:
-              - action: persistent_notification.create
-                continue_on_error: true
-                data:
-                  notification_id: "{{ persistent_id }}"
-                  title: "{{ notice.title }}"
-                  message: "{{ notice.message }}\n\n[Open Leak Listener](/leak-sensors/overview)"
-          - sequence:
-              - condition: state
-                entity_id: input_boolean.leak_listener_mute_phone
-                state: "off"
-              - action: notify.mobile_app_dans_iphone_14
-                continue_on_error: true
-                data:
-                  title: "{{ notice.title }}"
-                  message: "{{ notice.message }}"
+  automation:
+    - id: leak_listener_delivery
+      alias: Leak Listener - Deliver incident and health alerts
+      description: Independent notification channels; monitor and incident state are managed by Leak Listener.
+      mode: parallel
+      max: 50
+      triggers:
+        - trigger: event
+          event_type: leak_listener_alert
+      variables:
+        notice: "{{ trigger.event.data }}"
+        # Leave empty until specific compatible lights have been chosen and tested.
+        flash_entities: []
+        phone_tag: "{{ 'leak-listener-' ~ (notice.incident_id or notice.entity_id) }}"
+        persistent_id: "{{ 'leak_listener_' ~ (notice.incident_id if notice.kind in ['leak','reminder','restart','dry','removed','retired'] and notice.incident_id else notice.entity_id) }}"
+        phone_actions: >-
+          {% set open = {'action':'URI','title':'Open Leak Listener','uri':'/leak-sensors/overview'} %}
+          {% if notice.critical and notice.incident_id %}
+            {{ [open, {'action':'LEAK_LISTENER_ACK:' ~ notice.incident_id,'title':'Acknowledge'}, {'action':'LEAK_LISTENER_LIGHTS:' ~ notice.incident_id,'title':'Silence lights'}, {'action':'LEAK_LISTENER_SNOOZE:' ~ notice.incident_id,'title':'Remind me later'}] }}
+          {% else %}
+            {{ [open] }}
+          {% endif %}
+      actions:
+        - parallel:
+            - sequence:
+                - action: persistent_notification.create
+                  continue_on_error: true
                   data:
-                    url: /leak-sensors/overview
-                    tag: "{{ phone_tag }}"
-                    actions: "{{ phone_actions }}"
-                    push:
-                      sound: >-
-                        {{ {'name':'default','critical':1,'volume':1.0} if notice.critical else 'default' }}
-          - sequence:
-              - condition: state
-                entity_id: input_boolean.leak_listener_mute_text
-                state: "off"
-              - action: notify.texttodan
-                continue_on_error: true
-                data:
-                  message: "{{ notice.message }}"
-          - sequence:
-              - condition: state
-                entity_id: input_boolean.leak_listener_mute_tablet
-                state: "off"
-              - action: notify.mobile_app_hassapp_salontablet
-                continue_on_error: true
-                data:
-                  title: "{{ notice.title }}"
-                  message: "{{ notice.message }}"
+                    notification_id: "{{ persistent_id }}"
+                    title: "{{ notice.title }}"
+                    message: "{{ notice.message }}\n\n[Open Leak Listener](/leak-sensors/overview)"
+            - sequence:
+                - condition: state
+                  entity_id: input_boolean.leak_listener_mute_phone
+                  state: "off"
+                - action: notify.mobile_app_dans_iphone_14
+                  continue_on_error: true
                   data:
-                    clickAction: /leak-sensors/overview
-                    tag: "{{ phone_tag }}"
-          - sequence:
-              - condition: state
-                entity_id: input_boolean.leak_listener_mute_alexa
-                state: "off"
-              - condition: template
-                value_template: "{{ notice.kind in ['leak','reminder','restart','dry','test'] }}"
-              - action: notify.alexa_media_echo_group_main_floor
-                continue_on_error: true
-                data:
-                  message: "{{ notice.message }}"
+                    title: "{{ notice.title }}"
+                    message: "{{ notice.message }}"
+                    data:
+                      url: /leak-sensors/overview
+                      tag: "{{ phone_tag }}"
+                      actions: "{{ phone_actions }}"
+                      push:
+                        sound: >-
+                          {{ {'name':'default','critical':1,'volume':1.0} if notice.critical else 'default' }}
+            - sequence:
+                - condition: state
+                  entity_id: input_boolean.leak_listener_mute_text
+                  state: "off"
+                - action: notify.texttodan
+                  continue_on_error: true
                   data:
-                    type: announce
-              - action: notify.alexa_media_echo_bedroom
-                continue_on_error: true
-                data:
-                  message: "{{ notice.message }}"
+                    message: "{{ notice.message }}"
+            - sequence:
+                - condition: state
+                  entity_id: input_boolean.leak_listener_mute_tablet
+                  state: "off"
+                - action: notify.mobile_app_hassapp_salontablet
+                  continue_on_error: true
                   data:
-                    type: announce
-          - sequence:
-              - condition: state
-                entity_id: input_boolean.leak_listener_flash
-                state: "on"
-              - condition: template
-                value_template: "{{ notice.kind in ['leak','reminder','restart'] and notice.flash_allowed and flash_entities | length > 0 }}"
-              - action: light.turn_on
-                continue_on_error: true
-                target:
-                  entity_id: "{{ flash_entities }}"
-                data:
-                  flash: short
-  - id: leak_listener_watchdog
-    alias: Leak Listener - Monitoring engine watchdog
-    mode: single
-    triggers:
-      - trigger: time_pattern
-        minutes: "/5"
-    actions:
-      - if:
-          - condition: template
-            value_template: >-
-              {% set s = states.sensor.leak_listener_status %}
-              {{ s is undefined or s.state in ['unknown','unavailable'] or
-                 (as_timestamp(now()) - as_timestamp(s.last_reported, 0)) > 180 }}
-        then:
-          - condition: state
-            entity_id: input_boolean.leak_listener_watchdog_alerted
-            state: "off"
-          - action: input_boolean.turn_on
-            target:
+                    title: "{{ notice.title }}"
+                    message: "{{ notice.message }}"
+                    data:
+                      clickAction: /leak-sensors/overview
+                      tag: "{{ phone_tag }}"
+            - sequence:
+                - condition: state
+                  entity_id: input_boolean.leak_listener_mute_alexa
+                  state: "off"
+                - condition: template
+                  value_template: "{{ notice.kind in ['leak','reminder','restart','dry','test'] }}"
+                - action: notify.alexa_media_echo_group_main_floor
+                  continue_on_error: true
+                  data:
+                    message: "{{ notice.message }}"
+                    data:
+                      type: announce
+                - action: notify.alexa_media_echo_bedroom
+                  continue_on_error: true
+                  data:
+                    message: "{{ notice.message }}"
+                    data:
+                      type: announce
+            - sequence:
+                - condition: state
+                  entity_id: input_boolean.leak_listener_flash
+                  state: "on"
+                - condition: template
+                  value_template: "{{ notice.kind in ['leak','reminder','restart'] and notice.flash_allowed and flash_entities | length > 0 }}"
+                - action: light.turn_on
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ flash_entities }}"
+                  data:
+                    flash: short
+    - id: leak_listener_watchdog
+      alias: Leak Listener - Monitoring engine watchdog
+      mode: single
+      triggers:
+        - trigger: time_pattern
+          minutes: "/5"
+      actions:
+        - if:
+            - condition: template
+              value_template: >-
+                {% set s = states.sensor.leak_listener_status %}
+                {{ s is undefined or s.state in ['unknown','unavailable'] or
+                   (as_timestamp(now()) - as_timestamp(s.last_reported, 0)) > 180 }}
+          then:
+            - condition: state
               entity_id: input_boolean.leak_listener_watchdog_alerted
-          - event: leak_listener_alert
-            event_data:
-              kind: health
-              entity_id: monitoring_engine
-              name: Leak Listener
-              area: Home
-              title: Leak Listener monitoring engine offline
-              message: Leak Listener has not reported for more than three minutes or is missing. Check Home Assistant and your sensors; protection may not be working.
-              critical: false
-              flash_allowed: false
-              incident_id: ""
-        else:
-          - if:
-              - condition: state
+              state: "off"
+            - action: input_boolean.turn_on
+              target:
                 entity_id: input_boolean.leak_listener_watchdog_alerted
-                state: "on"
-            then:
-              - action: input_boolean.turn_off
-                target:
+            - event: leak_listener_alert
+              event_data:
+                kind: health
+                entity_id: monitoring_engine
+                name: Leak Listener
+                area: Home
+                title: Leak Listener monitoring engine offline
+                message: Leak Listener has not reported for more than three minutes or is missing. Check Home Assistant and your sensors; protection may not be working.
+                critical: false
+                flash_allowed: false
+                incident_id: ""
+          else:
+            - if:
+                - condition: state
                   entity_id: input_boolean.leak_listener_watchdog_alerted
-              - event: leak_listener_alert
-                event_data:
-                  kind: health_clear
-                  entity_id: monitoring_engine
-                  name: Leak Listener
-                  area: Home
-                  title: Leak Listener engine reporting again
-                  message: The monitoring engine is reporting again. Verify sensor health on the dashboard.
-                  critical: false
-                  flash_allowed: false
-                  incident_id: ""
+                  state: "on"
+              then:
+                - action: input_boolean.turn_off
+                  target:
+                    entity_id: input_boolean.leak_listener_watchdog_alerted
+                - event: leak_listener_alert
+                  event_data:
+                    kind: health_clear
+                    entity_id: monitoring_engine
+                    name: Leak Listener
+                    area: Home
+                    title: Leak Listener engine reporting again
+                    message: The monitoring engine is reporting again. Verify sensor health on the dashboard.
+                    critical: false
+                    flash_allowed: false
+                    incident_id: ""
