@@ -46,7 +46,7 @@ class Monitor:
         self.config = config
         self.store = Store(hass, 1, DOMAIN)
         self.lock = asyncio.Lock()
-        self.data = {"incidents": {}, "health": {}, "tests": {}, "pending": {}, "history": []}
+        self.data = {"incidents": {}, "health": {}, "tests": {}, "pending": {}, "history": [], "known": {}}
         self.started = time.time()
         self.unsubscribe = None
         self.watched = set()
@@ -139,9 +139,9 @@ class Monitor:
                 elif dc == "battery" and sibling.domain == "binary_sensor":
                     low_flags.append(sid)
                     watch.add(sid)
-                if ss and ss.state not in BAD:
+                if ss and ss.state not in BAD and not ss.attributes.get("restored"):
                     reports.append(ss.last_reported.timestamp())
-            if state and state.state not in BAD:
+            if state and state.state not in BAD and not state.attributes.get("restored"):
                 reports.append(state.last_reported.timestamp())
             area_id = (entry.area_id if entry else None) or (device.area_id if device else None)
             from homeassistant.helpers import area_registry as ar
@@ -174,6 +174,7 @@ class Monitor:
             "restart": "WATER LEAK ACTIVE AFTER RESTART", "dry": "Leak sensor dry again",
             "health": "Leak sensor health warning", "health_clear": "Leak sensor health restored",
             "test": "Leak Listener notification TEST", "removed": "Leak monitoring coverage changed",
+            "retired": "Removed leak incident manually retired",
         }[kind]
         message = f"{label}{title}: {location}"
         if detail:
@@ -218,6 +219,14 @@ class Monitor:
         pending = self.data["pending"]
         changed = False
         # Missing or disabled coverage is not proof of a dry sensor.
+        known = {eid: {k: row[k] for k in ("entity_id", "name", "area")} for eid, row in rows.items()}
+        for eid in set(self.data["known"]) - set(known) - set(incidents):
+            old = self.data["known"][eid]
+            events.append(self.event("removed", old, now, detail="Sensor removed or disabled; monitoring coverage changed."))
+            self.log("removed", old, now, "Sensor no longer monitored")
+        if known != self.data["known"]:
+            self.data["known"] = known
+            changed = True
         for eid in set(incidents) - set(rows):
             inc = incidents[eid]
             if not inc.get("missing"):
@@ -369,7 +378,7 @@ class Monitor:
                         raise HomeAssistantError("Only a removed sensor incident can be retired; verify the source is dry first")
                     del self.data["incidents"][eid]
                     self.startup_recheck.discard(eid)
-                    self.hass.bus.async_fire(EVENT, self.event("dry", row, now, inc, "Manually retired after sensor removal; dry state was not observed."))
+                    self.hass.bus.async_fire(EVENT, self.event("retired", row, now, inc, "Manually retired after sensor removal; dry state was not observed."))
                 elif action == "acknowledge":
                     inc["acknowledged"] = True
                     inc["lights_muted"] = True
