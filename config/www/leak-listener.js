@@ -77,7 +77,7 @@ class LeakListenerCard extends HTMLElement {
       const summary = allActive.length ? allActive.length + " ACTIVE LEAK INCIDENT(S)" :
         !rows.length ? "NO SENSORS DISCOVERED" : rows.some(r=>!["on","off"].includes(r.state)) ? "Protection degraded" :
         health.length ? "No leaks detected · health warning" : "All monitored sensors dry";
-      card.append(this.el("h3",summary,allActive.length||!rows.length?"danger":health.length?"warn":"good"));
+      card.append(this.el("h3",summary,allActive.length||!rows.length?"danger":health.length||rows.some(r=>!["on","off"].includes(r.state))?"warn":"good"));
       card.append(this.el("p",rows.length+" monitored · "+shown.length+" selected for display · "+health.length+" health warning(s)","muted"));
       for (const [eid,inc] of allActive) {
         const r = rows.find(x=>x.entity_id===eid);
@@ -89,6 +89,7 @@ class LeakListenerCard extends HTMLElement {
         const data = {entity_id:eid,incident_id:inc.id};
         if (!inc.acknowledged) controls.append(this.button("Acknowledge",()=>this.command("acknowledge",data)),this.button("Snooze",()=>this.command("snooze",data)));
         if (!inc.lights_muted) controls.append(this.button("Silence lights only",()=>this.command("silence_lights",data)));
+        if (inc.missing) controls.append(this.button("Retire removed sensor incident",()=>{if(confirm("Only retire after physically confirming the leak source is safe. This does not prove a dry sensor reading. Continue?"))this.command("retire_incident",data);}));
         box.append(controls); card.append(box);
       }
       if (health.length) {
