@@ -1,0 +1,124 @@
+# Add to /config/packages/leak_listener.yaml (packages must be enabled).
+# Household-specific service names: verify before installation.
+leak_listener:
+  battery_threshold: 20
+  reminder_minutes: 5
+  offline_minutes: 10
+  stale_hours: 48
+  exclude: []
+
+input_boolean:
+  leak_listener_phone:
+    name: Leak Listener iPhone alerts
+    icon: mdi:cellphone
+  leak_listener_text:
+    name: Leak Listener backup text
+    icon: mdi:message-text
+  leak_listener_alexa:
+    name: Leak Listener Alexa announcements
+    icon: mdi:speaker-message
+  leak_listener_tablet:
+    name: Leak Listener Salon tablet alerts
+    icon: mdi:tablet
+  leak_listener_flash:
+    name: Leak Listener light flashing
+    icon: mdi:lightbulb-alert
+    initial: false
+
+automation:
+  - id: leak_listener_delivery
+    alias: Leak Listener - Deliver incident and health alerts
+    description: Independent notification channels; monitor and incident state are managed by Leak Listener.
+    mode: parallel
+    max: 50
+    triggers:
+      - trigger: event
+        event_type: leak_listener_alert
+    variables:
+      notice: "{{ trigger.event.data }}"
+      # Leave empty until specific compatible lights have been chosen and tested.
+      flash_entities: []
+      phone_tag: "{{ 'leak-listener-' ~ (notice.incident_id or notice.entity_id) }}"
+      persistent_id: "{{ 'leak_listener_' ~ (notice.incident_id if notice.kind in ['leak','reminder','restart','dry','removed'] and notice.incident_id else notice.entity_id) }}"
+      phone_actions: >-
+        {% set open = {'action':'URI','title':'Open Leak Listener','uri':'/leak-sensors/overview'} %}
+        {% if notice.critical and notice.incident_id %}
+          {{ [open, {'action':'LEAK_LISTENER_ACK:' ~ notice.incident_id,'title':'Acknowledge'}, {'action':'LEAK_LISTENER_LIGHTS:' ~ notice.incident_id,'title':'Silence lights'}, {'action':'LEAK_LISTENER_SNOOZE:' ~ notice.incident_id,'title':'Remind me later'}] }}
+        {% else %}
+          {{ [open] }}
+        {% endif %}
+    actions:
+      - parallel:
+          - sequence:
+              - action: persistent_notification.create
+                continue_on_error: true
+                data:
+                  notification_id: "{{ persistent_id }}"
+                  title: "{{ notice.title }}"
+                  message: "{{ notice.message }}\n\n[Open Leak Listener](/leak-sensors/overview)"
+          - sequence:
+              - condition: state
+                entity_id: input_boolean.leak_listener_phone
+                state: "on"
+              - action: notify.mobile_app_dans_iphone_14
+                continue_on_error: true
+                data:
+                  title: "{{ notice.title }}"
+                  message: "{{ notice.message }}"
+                  data:
+                    url: /leak-sensors/overview
+                    tag: "{{ phone_tag }}"
+                    actions: "{{ phone_actions }}"
+                    push:
+                      sound: >-
+                        {{ {'name':'default','critical':1,'volume':1.0} if notice.critical else 'default' }}
+          - sequence:
+              - condition: state
+                entity_id: input_boolean.leak_listener_text
+                state: "on"
+              - action: notify.texttodan
+                continue_on_error: true
+                data:
+                  message: "{{ notice.message }}"
+          - sequence:
+              - condition: state
+                entity_id: input_boolean.leak_listener_tablet
+                state: "on"
+              - action: notify.mobile_app_hassapp_salontablet
+                continue_on_error: true
+                data:
+                  title: "{{ notice.title }}"
+                  message: "{{ notice.message }}"
+                  data:
+                    clickAction: /leak-sensors/overview
+                    tag: "{{ phone_tag }}"
+          - sequence:
+              - condition: state
+                entity_id: input_boolean.leak_listener_alexa
+                state: "on"
+              - condition: template
+                value_template: "{{ notice.kind in ['leak','reminder','restart','dry','test'] }}"
+              - action: notify.alexa_media_echo_group_main_floor
+                continue_on_error: true
+                data:
+                  message: "{{ notice.message }}"
+                  data:
+                    type: announce
+              - action: notify.alexa_media_echo_bedroom
+                continue_on_error: true
+                data:
+                  message: "{{ notice.message }}"
+                  data:
+                    type: announce
+          - sequence:
+              - condition: state
+                entity_id: input_boolean.leak_listener_flash
+                state: "on"
+              - condition: template
+                value_template: "{{ notice.kind in ['leak','reminder','restart'] and notice.flash_allowed and flash_entities | length > 0 }}"
+              - action: light.turn_on
+                continue_on_error: true
+                target:
+                  entity_id: "{{ flash_entities }}"
+                data:
+                  flash: short
