@@ -50,10 +50,10 @@ views:
             title: Notification channels
             show_header_toggle: false
             entities:
-              - input_boolean.leak_listener_phone
-              - input_boolean.leak_listener_text
-              - input_boolean.leak_listener_alexa
-              - input_boolean.leak_listener_tablet
+              - input_boolean.leak_listener_mute_phone
+              - input_boolean.leak_listener_mute_text
+              - input_boolean.leak_listener_mute_alexa
+              - input_boolean.leak_listener_mute_tablet
               - input_boolean.leak_listener_flash
       - type: grid
         cards:
