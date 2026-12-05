@@ -1,0 +1,171 @@
+/* Leak Listener development UI. All text is inserted as textContent. */
+class LeakListenerCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode: "open"});
+    this._hidden = new Set();
+    try { this._hidden = new Set(JSON.parse(localStorage.getItem("leak-listener-hidden-v1") || "[]")); } catch (_) {}
+    this._filter = "";
+    this._sort = "name";
+  }
+  setConfig(config) { this.config = config; this.render(); }
+  set hass(hass) {
+    this._hass = hass;
+    const status = hass.states["sensor.leak_listener_status"];
+    const signature = JSON.stringify(status ? [status.state, status.attributes] : null);
+    if (signature !== this._signature) {
+      this._signature = signature;
+      this.render();
+    }
+  }
+  getCardSize() { return 5; }
+  save() {
+    try { localStorage.setItem("leak-listener-hidden-v1", JSON.stringify([...this._hidden])); } catch (_) {}
+    window.dispatchEvent(new Event("leak-listener-selection"));
+    this.render();
+  }
+  connectedCallback() {
+    this._listener = () => {
+      try { this._hidden = new Set(JSON.parse(localStorage.getItem("leak-listener-hidden-v1") || "[]")); } catch (_) {}
+      this.render();
+    };
+    window.addEventListener("leak-listener-selection", this._listener);
+  }
+  disconnectedCallback() { window.removeEventListener("leak-listener-selection", this._listener); }
+  el(tag, text, cls) {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+  button(text, fn) {
+    const b = this.el("button", text);
+    b.type = "button";
+    b.onclick = fn;
+    return b;
+  }
+  async command(service, data={}) {
+    try { await this._hass.callService("leak_listener", service, data); }
+    catch (err) { alert("Leak Listener: " + (err.message || err)); }
+  }
+  info(row) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", {detail:{entityId:row.entity_id},bubbles:true,composed:true}));
+  }
+  format(ts) { return ts ? new Date(ts * 1000).toLocaleString() : "Not recorded"; }
+  render() {
+    if (!this.config || !this._hass) return;
+    const root = this.shadowRoot;
+    root.replaceChildren();
+    const style = this.el("style");
+    style.textContent = ":host{display:block}ha-card{padding:16px;box-sizing:border-box}h2{font-size:20px;margin:0 0 14px}h3{font-size:16px;margin:14px 0 8px}p{margin:6px 0}.muted{color:var(--secondary-text-color)}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}.grow{flex:1;min-width:120px}.item{border:1px solid var(--divider-color);border-radius:12px;padding:12px;margin:8px 0}.wet{border-color:var(--error-color,#db4437)}.good{color:var(--success-color,#43a047)}.warn{color:var(--warning-color,#f9a825)}.danger{color:var(--error-color,#db4437);font-weight:600}button,select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px;cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--primary-color)}button:hover{border-color:var(--primary-color)}input{width:20px;height:20px}progress{width:100%;height:12px;accent-color:var(--success-color,#43a047)}progress.low{accent-color:var(--error-color,#db4437)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.small{font-size:13px}";
+    root.append(style);
+    const card = this.el("ha-card");
+    root.append(card);
+    const status = this._hass.states["sensor.leak_listener_status"];
+    if (!status || status.state === "unavailable" || !Array.isArray(status.attributes.sensors)) {
+      card.append(this.el("h2","Leak Listener"),this.el("p","Monitoring service unavailable — do not assume sensors are dry.","danger"));
+      return;
+    }
+    const a = status.attributes, rows = a.sensors, active = a.active_incidents || {};
+    const view = this.config.view || "overview";
+    const allActive = Object.entries(active);
+    const health = rows.filter(r=>r.health);
+    const shown = rows.filter(r=>!this._hidden.has(r.entity_id));
+    const title = {overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Testing & monitoring",history:"Recent events"}[view];
+    card.append(this.el("h2",title));
+    if (view === "overview") {
+      const summary = allActive.length ? allActive.length + " ACTIVE LEAK INCIDENT(S)" :
+        !rows.length ? "NO SENSORS DISCOVERED" : rows.some(r=>!["on","off"].includes(r.state)) ? "Protection degraded" :
+        health.length ? "No leaks detected · health warning" : "All monitored sensors dry";
+      card.append(this.el("h3",summary,allActive.length||!rows.length?"danger":health.length?"warn":"good"));
+      card.append(this.el("p",rows.length+" monitored · "+shown.length+" selected for display · "+health.length+" health warning(s)","muted"));
+      for (const [eid,inc] of allActive) {
+        const r = rows.find(x=>x.entity_id===eid);
+        const box = this.el("div",undefined,"item wet");
+        box.append(this.el("h3",(inc.test?"TEST — ":"")+inc.name+" · "+inc.area,"danger"));
+        box.append(this.el("p",inc.missing?"Sensor removed — clearance not confirmed":r?.state==="on"?"Water detected":"Sensor unavailable — clearance not confirmed","danger"));
+        box.append(this.el("p","Since "+this.format(inc.started)+(inc.acknowledged?" · Acknowledged":"")+(inc.lights_muted?" · Lights silenced":""),"small"));
+        const controls = this.el("div",undefined,"row");
+        const data = {entity_id:eid,incident_id:inc.id};
+        if (!inc.acknowledged) controls.append(this.button("Acknowledge",()=>this.command("acknowledge",data)),this.button("Snooze",()=>this.command("snooze",data)));
+        if (!inc.lights_muted) controls.append(this.button("Silence lights only",()=>this.command("silence_lights",data)));
+        box.append(controls); card.append(box);
+      }
+      if (health.length) {
+        card.append(this.el("h3","Sensor health","warn"));
+        for (const r of health) card.append(this.el("p",r.name+" — "+r.health,"warn"));
+      }
+      const grid=this.el("div",undefined,"grid");
+      for (const r of shown) {
+        const box=this.el("div",undefined,"item");
+        box.append(this.el("strong",r.name),this.el("p",r.area,"muted small"),this.el("p",r.state==="on"?"WET":r.state==="off"?"Dry":"Unavailable",r.state==="on"?"danger":r.state==="off"?"good":"warn"));
+        box.append(this.button("Details",()=>this.info(r)));
+        grid.append(box);
+      }
+      card.append(grid);
+    } else if (view==="selection") {
+      card.append(this.el("p","Display only. All discovered sensors remain monitored. New sensors are shown automatically; choices are saved on this browser/device.","muted"));
+      const controls=this.el("div",undefined,"row");
+      controls.append(this.button("Select all",()=>{this._hidden.clear();this.save();}),this.button("Deselect current",()=>{for(const r of rows)this._hidden.add(r.entity_id);this.save();}));
+      const select=this.el("select");
+      for(const area of ["All locations",...new Set(rows.map(r=>r.area))]) {
+        const o=this.el("option",area);o.value=area==="All locations"?"":area;select.append(o);
+      }
+      select.value=this._filter;select.onchange=()=>{this._filter=select.value;this.render();};controls.append(select);
+      card.append(controls);
+      for(const r of rows.filter(r=>!this._filter||r.area===this._filter)) {
+        const label=this.el("label",undefined,"row item");
+        const input=this.el("input");input.type="checkbox";input.checked=!this._hidden.has(r.entity_id);
+        input.onchange=()=>{input.checked?this._hidden.delete(r.entity_id):this._hidden.add(r.entity_id);this.save();};
+        const txt=this.el("div",undefined,"grow");txt.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));
+        label.append(input,txt);card.append(label);
+      }
+      card.append(this.el("p",shown.length+" of "+rows.length+" displayed","muted"));
+    } else if (view==="batteries") {
+      card.append(this.el("p","All monitored sensors, lowest battery first","muted"));
+      const batteries=rows.flatMap(r=>(r.batteries||[]).length?r.batteries.map(b=>({...b,name:r.name,area:r.area})):[{name:r.name,area:r.area,value:null}]).sort((x,y)=>(x.value??-1)-(y.value??-1));
+      // Use the already-installed battery-state-card when available. Fallback below
+      // remains usable without any third-party card and includes missing entities.
+      const ctor=customElements.get("battery-state-card");
+      if(ctor&&batteries.some(b=>b.entity_id)){
+        try {
+          const bc=document.createElement("battery-state-card");
+          bc.setConfig({type:"custom:battery-state-card",secondary_info:"{last_changed}",collapse:50,colors:{steps:["#ff0000","#ffff00","#00ff00"],gradient:true},entities:batteries.filter(b=>b.entity_id).map(b=>({entity:b.entity_id,name:b.name}))});
+          bc.hass=this._hass;card.append(bc);
+          for(const b of batteries.filter(b=>!b.entity_id))card.append(this.el("p",b.name+" — no battery percentage entity","warn"));
+          return;
+        } catch (_) {}
+      }
+      for(const b of batteries){
+        const box=this.el("div",undefined,"item"),r=this.el("div",undefined,"row");
+        r.append(this.el("strong",b.name,"grow"),this.el("span",b.value===null?"Unknown":b.value+"%",b.value===null||b.value<a.battery_threshold?"warn":"good"));
+        box.append(r);
+        if(b.value!==null){const p=this.el("progress");p.max=100;p.value=b.value;if(b.value<a.battery_threshold)p.className="low";box.append(p);}
+        card.append(box);
+      }
+    } else if (view==="settings") {
+      card.append(this.el("p","Battery warning below "+a.battery_threshold+"% · reminders every "+a.reminder_minutes+" min · offline grace "+a.offline_minutes+" min","muted"));
+      card.append(this.button("Send TEST notification to enabled channels",()=>this.command("test_notification")));
+      card.append(this.el("h3","Physical sensor tests"));
+      card.append(this.el("p","Start a test on a dry sensor, wet its contacts briefly, then dry them. Alerts still fire and are marked TEST. Complete within 15 minutes.","muted"));
+      for(const r of rows){
+        const box=this.el("div",undefined,"item");
+        box.append(this.el("strong",r.name),this.el("p","Last passed: "+this.format(r.last_test),"small muted"));
+        if(r.test_pending){box.append(this.el("p","Test in progress","warn"),this.button("Cancel test",()=>this.command("cancel_test",{entity_id:r.entity_id})));}
+        else if(r.state==="off"&&!r.incident){box.append(this.button("Start physical test",()=>this.command("start_test",{entity_id:r.entity_id})));}
+        else box.append(this.el("p","Dry sensor required","warn"));
+        card.append(box);
+      }
+    } else if(view==="history"){
+      for(const e of a.history||[]){
+        const box=this.el("div",undefined,"item");
+        box.append(this.el("strong",e.kind.replaceAll("_"," ")+" · "+e.name),this.el("p",this.format(e.timestamp)+" · "+e.area,"muted small"),this.el("p",e.detail||""));
+        card.append(box);
+      }
+      if(!(a.history||[]).length)card.append(this.el("p","No events recorded yet.","muted"));
+    }
+  }
+}
+if (!customElements.get("leak-listener-card")) customElements.define("leak-listener-card", LeakListenerCard);
+window.customCards=window.customCards||[];
+window.customCards.push({type:"leak-listener-card",name:"Leak Listener",description:"Dynamic leak monitoring and incident controls"});
