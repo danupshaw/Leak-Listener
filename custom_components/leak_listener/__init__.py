@@ -1,0 +1,377 @@
+"""Leak Listener: local discovery, incident tracking and health monitoring."""
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+import logging
+import time
+import uuid
+
+import voluptuous as vol
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import callback
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.exceptions import HomeAssistantError
+
+DOMAIN = "leak_listener"
+STATUS = "sensor.leak_listener_status"
+EVENT = "leak_listener_alert"
+_LOGGER = logging.getLogger(__name__)
+BAD = {"unknown", "unavailable"}
+CONFIG_SCHEMA = vol.Schema({
+    DOMAIN: vol.Schema({
+        vol.Optional("battery_threshold", default=20): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)),
+        vol.Optional("reminder_minutes", default=5): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
+        vol.Optional("offline_minutes", default=10): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
+        vol.Optional("stale_hours", default=48): vol.All(vol.Coerce(float), vol.Range(min=0,max=720)),
+        vol.Optional("exclude", default=[]): vol.All(cv.ensure_list, [cv.entity_id]),
+    })
+}, extra=vol.ALLOW_EXTRA)
+
+async def async_setup(hass, config):
+    monitor = Monitor(hass, config[DOMAIN])
+    await monitor.load()
+    hass.data[DOMAIN] = monitor
+    monitor.register()
+    return True
+
+
+class Monitor:
+    def __init__(self, hass, config):
+        self.hass = hass
+        self.config = config
+        self.store = Store(hass, 1, DOMAIN)
+        self.lock = asyncio.Lock()
+        self.data = {"incidents": {}, "health": {}, "tests": {}, "pending": {}, "history": []}
+        self.started = time.time()
+        self.unsubscribe = None
+        self.watched = set()
+        self.rows = {}
+        self.running = False
+        self.task = None
+        self.dirty = False
+
+    async def load(self):
+        stored = await self.store.async_load()
+        if isinstance(stored, dict):
+            self.data.update(stored)
+
+    def register(self):
+        entity_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id})
+        incident_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id,
+                                      vol.Required("incident_id"): cv.string})
+        for action in ("acknowledge", "silence_lights", "snooze"):
+            self.hass.services.async_register(DOMAIN, action, self.command, schema=incident_schema)
+        self.hass.services.async_register(DOMAIN, "start_test", self.command, schema=entity_schema)
+        self.hass.services.async_register(DOMAIN, "cancel_test", self.command, schema=entity_schema)
+        self.hass.services.async_register(DOMAIN, "test_notification", self.command, schema=vol.Schema({}))
+        self.hass.bus.async_listen("mobile_app_notification_action", self.mobile_action)
+        if self.hass.is_running:
+            self.start(None)
+        else:
+            self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self.start)
+
+    @callback
+    def start(self, event):
+        self.running = True
+        self.hass.bus.async_listen("entity_registry_updated", self.changed)
+        self.hass.bus.async_listen("device_registry_updated", self.changed)
+        self.hass.bus.async_listen("area_registry_updated", self.changed)
+        self.hass.async_create_task(self.scan(restarting=True))
+        async_track_time_interval(self.hass, self.changed, timedelta(seconds=30))
+
+    @callback
+    def changed(self, event):
+        self.dirty = True
+        if self.running and (self.task is None or self.task.done()):
+            self.task = self.hass.async_create_task(self.drain())
+
+    async def drain(self):
+        while self.dirty:
+            self.dirty = False
+            await self.scan()
+
+    def discover(self):
+        hass = self.hass
+        registry = er.async_get(hass)
+        devices = dr.async_get(hass)
+        entries = registry.entities
+        excluded = set(self.config["exclude"])
+        # Registry includes an enabled sensor even if its state is missing.
+        ids = {s.entity_id for s in hass.states.async_all("binary_sensor")
+               if s.attributes.get("device_class") == "moisture"}
+        ids.update(e.entity_id for e in entries.values()
+                   if e.domain == "binary_sensor"
+                   and (e.device_class or e.original_device_class) == "moisture")
+        result = {}
+        for eid in sorted(ids - excluded):
+            entry = registry.async_get(eid)
+            if entry and entry.disabled_by is not None:
+                continue
+            state = hass.states.get(eid)
+            device = devices.async_get(entry.device_id) if entry and entry.device_id else None
+            siblings = er.async_entries_for_device(registry, device.id) if device else []
+            batteries, low_flags, reports = [], [], []
+            watch = {eid}
+            for sibling in siblings:
+                if sibling.disabled_by is not None:
+                    continue
+                sid = sibling.entity_id
+                ss = hass.states.get(sid)
+                dc = sibling.device_class or sibling.original_device_class or (ss.attributes.get("device_class") if ss else None)
+                if dc == "battery" and sibling.domain == "sensor":
+                    batteries.append(sid)
+                    watch.add(sid)
+                elif dc == "battery" and sibling.domain == "binary_sensor":
+                    low_flags.append(sid)
+                    watch.add(sid)
+                if ss and ss.state not in BAD:
+                    reports.append(ss.last_reported.timestamp())
+            if state and state.state not in BAD:
+                reports.append(state.last_reported.timestamp())
+            area_id = (entry.area_id if entry else None) or (device.area_id if device else None)
+            from homeassistant.helpers import area_registry as ar
+            area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+            name = state.name if state else (entry.name or entry.original_name or eid if entry else eid)
+            battery = []
+            for bid in sorted(batteries):
+                bs = hass.states.get(bid)
+                try:
+                    value = float(bs.state) if bs else None
+                    if value is not None and not 0 <= value <= 100:
+                        value = None
+                except (ValueError, TypeError):
+                    value = None
+                battery.append({"entity_id": bid, "value": value})
+            result[eid] = {
+                "entity_id": eid, "name": name, "area": area.name if area else "Unassigned",
+                "state": state.state if state else "unavailable",
+                "batteries": battery, "low_flag": any(hass.states.is_state(i, "on") for i in low_flags),
+                "last_reported": max(reports, default=None), "watch": watch,
+            }
+        return result
+
+    def event(self, kind, row, now, incident=None, detail=""):
+        inc = incident or {}
+        label = "TEST — " if inc.get("test") else ""
+        location = f"{row['name']} — {row['area']}"
+        title = {
+            "leak": "WATER LEAK DETECTED", "reminder": "WATER LEAK STILL ACTIVE",
+            "restart": "WATER LEAK ACTIVE AFTER RESTART", "dry": "Leak sensor dry again",
+            "health": "Leak sensor health warning", "health_clear": "Leak sensor health restored",
+            "test": "Leak Listener notification TEST", "removed": "Leak monitoring coverage changed",
+        }[kind]
+        message = f"{label}{title}: {location}"
+        if detail:
+            message += f". {detail}"
+        return {"kind": kind, "entity_id": row["entity_id"], "name": row["name"],
+                "area": row["area"], "title": label + title, "message": message,
+                "incident_id": inc.get("id", ""), "test": bool(inc.get("test") or kind == "test"),
+                "flash_allowed": bool(inc and not inc.get("lights_muted") and not inc.get("acknowledged") and not inc.get("test")),
+                "critical": kind in {"leak", "reminder", "restart", "test"}, "timestamp": now}
+
+    def log(self, kind, row, now, detail=""):
+        self.data["history"].insert(0, {"kind": kind, "name": row["name"], "area": row["area"],
+                                        "entity_id": row["entity_id"], "timestamp": now, "detail": detail})
+        del self.data["history"][100:]
+
+    async def save(self):
+        try:
+            await self.store.async_save(self.data)
+        except Exception:
+            _LOGGER.exception("Leak Listener could not persist state; alerts continue")
+
+    async def scan(self, restarting=False):
+        async with self.lock:
+            await self.scan_locked(restarting)
+
+    async def scan_locked(self, restarting=False):
+        now = time.time()
+        events = []
+        rows = self.discover()
+        old_rows = self.rows
+        self.rows = rows
+        watch = set().union(*(r["watch"] for r in rows.values()))
+        if watch != self.watched:
+            if self.unsubscribe:
+                self.unsubscribe()
+                self.unsubscribe = None
+            if watch:
+                self.unsubscribe = async_track_state_change_event(self.hass, list(watch), self.changed)
+            self.watched = watch
+        incidents = self.data["incidents"]
+        health = self.data["health"]
+        pending = self.data["pending"]
+        changed = False
+        # Missing or disabled coverage is not proof of a dry sensor.
+        for eid in set(incidents) - set(rows):
+            inc = incidents[eid]
+            if not inc.get("missing"):
+                inc["missing"] = True
+                row = old_rows.get(eid, {"entity_id": eid, "name": inc["name"], "area": inc["area"]})
+                events.append(self.event("removed", row, now, inc, "Previously wet sensor removed or disabled; verify the leak manually."))
+                changed = True
+        for eid in set(health) - set(rows):
+            del health[eid]
+            changed = True
+        for eid in set(pending) - set(rows):
+            del pending[eid]
+            changed = True
+        for eid, row in rows.items():
+            state = row["state"]
+            inc = incidents.get(eid)
+            test = pending.get(eid)
+            if test and now > test["expires"]:
+                self.log("test_expired", row, now, "Physical wet/dry test was not completed.")
+                del pending[eid]
+                test = None
+                changed = True
+            if state == "on":
+                if inc is None:
+                    inc = {"id": uuid.uuid4().hex, "name": row["name"], "area": row["area"],
+                           "started": now, "last_alert": now, "acknowledged": False,
+                           "lights_muted": False, "snooze_until": 0, "test": bool(test)}
+                    incidents[eid] = inc
+                    if test:
+                        test["wet"] = True
+                    events.append(self.event("leak", row, now, inc))
+                    self.log("leak", row, now, "Physical test" if test else "")
+                    changed = True
+                else:
+                    if inc.pop("missing", False):
+                        changed = True
+                    if not inc["acknowledged"] and (restarting or (now >= inc.get("snooze_until", 0)
+                            and now-inc["last_alert"] >= self.config["reminder_minutes"]*60)):
+                        events.append(self.event("restart" if restarting else "reminder", row, now, inc))
+                        inc["last_alert"] = now
+                        changed = True
+            elif state == "off" and inc:
+                duration = round((now-inc["started"])/60, 1)
+                events.append(self.event("dry", row, now, inc, f"Detected for about {duration} minutes; verify the source is resolved."))
+                self.log("dry", row, now, f"{duration} minutes")
+                del incidents[eid]
+                if test and test.get("wet") and inc.get("test"):
+                    self.data["tests"][eid] = now
+                    del pending[eid]
+                    self.log("test_passed", row, now, "Wet and dry transitions observed")
+                changed = True
+            elif state not in {"on", "off"} and inc and not inc["acknowledged"]:
+                if now >= inc.get("snooze_until", 0) and now-inc["last_alert"] >= self.config["reminder_minutes"]*60:
+                    events.append(self.event("reminder", row, now, inc, "Sensor is now unavailable; leak clearance has NOT been confirmed."))
+                    inc["last_alert"] = now
+                    changed = True
+
+            issue = []
+            if row["low_flag"] or any(b["value"] is not None and b["value"] < self.config["battery_threshold"] for b in row["batteries"]):
+                issue.append("low battery")
+            if row["batteries"] and all(b["value"] is None for b in row["batteries"]):
+                issue.append("battery unavailable")
+            if not row["batteries"]:
+                issue.append("no battery percentage entity")
+            if state not in {"on", "off"}:
+                issue.append("sensor unavailable")
+            stale = self.config["stale_hours"]*3600
+            if stale and now-self.started > stale and (row["last_reported"] is None or now-row["last_reported"] > stale):
+                issue.append("no valid device telemetry within threshold")
+            previous = health.get(eid)
+            if issue:
+                signature = ", ".join(issue)
+                if not previous or previous["issue"] != signature:
+                    previous = {"issue": signature, "since": now, "last_alert": 0}
+                    health[eid] = previous
+                    changed = True
+                delay = 0 if "low battery" in issue else self.config["offline_minutes"]*60
+                if now-previous["since"] >= delay and (previous["last_alert"] == 0 or now-previous["last_alert"] >= 86400):
+                    events.append(self.event("health", row, now, detail=signature))
+                    self.log("health", row, now, signature)
+                    previous["last_alert"] = now
+                    changed = True
+            elif previous:
+                if previous["last_alert"]:
+                    events.append(self.event("health_clear", row, now, detail="Monitoring issue no longer reported."))
+                del health[eid]
+                changed = True
+        if changed:
+            await self.save()
+        self.publish()
+        for event in events:
+            self.hass.bus.async_fire(EVENT, event)
+
+    def publish(self):
+        rows = []
+        for eid, row in self.rows.items():
+            item = {k:v for k,v in row.items() if k != "watch"}
+            item["incident"] = self.data["incidents"].get(eid)
+            item["health"] = self.data["health"].get(eid, {}).get("issue", "")
+            item["last_test"] = self.data["tests"].get(eid)
+            item["test_pending"] = self.data["pending"].get(eid)
+            rows.append(item)
+        active = self.data["incidents"]
+        self.hass.states.async_set(STATUS, str(len(active)), {
+            "friendly_name": "Leak Listener", "icon": "mdi:water-alert",
+            "sensors": rows, "active_incidents": active,
+            "history": self.data["history"], "battery_threshold": self.config["battery_threshold"],
+            "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
+        })
+
+    async def command(self, call):
+        action = call.service
+        eid = call.data.get("entity_id")
+        async with self.lock:
+            now = time.time()
+            if action == "test_notification":
+                row = {"entity_id": "test", "name": "Notification test", "area": "Home"}
+                self.hass.bus.async_fire(EVENT, self.event("test", row, now, detail="No actual water leak is implied."))
+                return
+            row = self.rows.get(eid)
+            if action in {"acknowledge", "silence_lights", "snooze"}:
+                inc = self.data["incidents"].get(eid)
+                if not inc or inc["id"] != call.data["incident_id"]:
+                    raise HomeAssistantError("Incident is no longer current")
+                row = row or {"entity_id": eid, "name": inc["name"], "area": inc["area"]}
+                if action == "acknowledge":
+                    inc["acknowledged"] = True
+                    inc["lights_muted"] = True
+                elif action == "silence_lights":
+                    inc["lights_muted"] = True
+                else:
+                    inc["snooze_until"] = now + self.config["reminder_minutes"]*60
+                    inc["acknowledged"] = False
+                self.log(action, row, now)
+            elif action == "start_test":
+                if not row or row["state"] != "off" or eid in self.data["incidents"]:
+                    raise HomeAssistantError("Start a physical test only with a dry monitored sensor")
+                self.data["pending"][eid] = {"expires": now+900, "wet": False}
+                self.log("test_started", row, now)
+            elif action == "cancel_test":
+                if eid in self.data["pending"]:
+                    del self.data["pending"][eid]
+                inc = self.data["incidents"].get(eid)
+                if inc and inc.get("test"):
+                    inc["test"] = False
+                    inc["acknowledged"] = False
+                    inc["last_alert"] = now
+                    self.hass.bus.async_fire(EVENT, self.event("leak", row, now, inc, "Physical test canceled while wet."))
+            await self.save()
+            self.publish()
+
+    async def mobile_action(self, event):
+        value = event.data.get("action", "")
+        if not isinstance(value, str) or not value.startswith("LEAK_LISTENER_"):
+            return
+        parts = value.split(":", 1)
+        if len(parts) != 2:
+            return
+        action = {"LEAK_LISTENER_ACK": "acknowledge", "LEAK_LISTENER_SNOOZE": "snooze",
+                  "LEAK_LISTENER_LIGHTS": "silence_lights"}.get(parts[0])
+        if not action:
+            return
+        eid = next((k for k,v in self.data["incidents"].items() if v["id"] == parts[1]), None)
+        if eid:
+            try:
+                await self.hass.services.async_call(DOMAIN, action, {"entity_id": eid, "incident_id": parts[1]}, blocking=True)
+            except HomeAssistantError:
+                _LOGGER.info("Ignored stale Leak Listener notification action")
