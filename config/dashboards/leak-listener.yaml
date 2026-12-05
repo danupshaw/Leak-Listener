@@ -1,0 +1,64 @@
+title: Leak Listener
+views:
+  - title: Overview
+    path: overview
+    icon: mdi:water-circle
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:leak-listener-card
+            view: overview
+            grid_options:
+              columns: full
+              rows: auto
+      - type: grid
+        cards:
+          - type: custom:leak-listener-card
+            view: batteries
+            grid_options:
+              columns: full
+              rows: auto
+  - title: Sensor Selection
+    path: sensors
+    icon: mdi:checkbox-multiple-marked-outline
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:leak-listener-card
+            view: selection
+            grid_options:
+              columns: full
+              rows: auto
+  - title: Settings & History
+    path: settings
+    icon: mdi:cog
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:leak-listener-card
+            view: settings
+            grid_options:
+              columns: full
+              rows: auto
+          - type: entities
+            title: Notification channels
+            show_header_toggle: false
+            entities:
+              - input_boolean.leak_listener_phone
+              - input_boolean.leak_listener_text
+              - input_boolean.leak_listener_alexa
+              - input_boolean.leak_listener_tablet
+              - input_boolean.leak_listener_flash
+      - type: grid
+        cards:
+          - type: custom:leak-listener-card
+            view: history
+            grid_options:
+              columns: full
+              rows: auto
