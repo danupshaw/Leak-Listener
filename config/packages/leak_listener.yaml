@@ -8,17 +8,17 @@ leak_listener:
   exclude: []
 
 input_boolean:
-  leak_listener_phone:
-    name: Leak Listener iPhone alerts
+  leak_listener_mute_phone:
+    name: Mute iPhone alerts
     icon: mdi:cellphone
-  leak_listener_text:
-    name: Leak Listener backup text
+  leak_listener_mute_text:
+    name: Mute backup text
     icon: mdi:message-text
-  leak_listener_alexa:
-    name: Leak Listener Alexa announcements
+  leak_listener_mute_alexa:
+    name: Mute Alexa announcements
     icon: mdi:speaker-message
-  leak_listener_tablet:
-    name: Leak Listener Salon tablet alerts
+  leak_listener_mute_tablet:
+    name: Mute Salon tablet alerts
     icon: mdi:tablet
   leak_listener_flash:
     name: Leak Listener light flashing
@@ -58,8 +58,8 @@ automation:
                   message: "{{ notice.message }}\n\n[Open Leak Listener](/leak-sensors/overview)"
           - sequence:
               - condition: state
-                entity_id: input_boolean.leak_listener_phone
-                state: "on"
+                entity_id: input_boolean.leak_listener_mute_phone
+                state: "off"
               - action: notify.mobile_app_dans_iphone_14
                 continue_on_error: true
                 data:
@@ -74,16 +74,16 @@ automation:
                         {{ {'name':'default','critical':1,'volume':1.0} if notice.critical else 'default' }}
           - sequence:
               - condition: state
-                entity_id: input_boolean.leak_listener_text
-                state: "on"
+                entity_id: input_boolean.leak_listener_mute_text
+                state: "off"
               - action: notify.texttodan
                 continue_on_error: true
                 data:
                   message: "{{ notice.message }}"
           - sequence:
               - condition: state
-                entity_id: input_boolean.leak_listener_tablet
-                state: "on"
+                entity_id: input_boolean.leak_listener_mute_tablet
+                state: "off"
               - action: notify.mobile_app_hassapp_salontablet
                 continue_on_error: true
                 data:
@@ -94,8 +94,8 @@ automation:
                     tag: "{{ phone_tag }}"
           - sequence:
               - condition: state
-                entity_id: input_boolean.leak_listener_alexa
-                state: "on"
+                entity_id: input_boolean.leak_listener_mute_alexa
+                state: "off"
               - condition: template
                 value_template: "{{ notice.kind in ['leak','reminder','restart','dry','test'] }}"
               - action: notify.alexa_media_echo_group_main_floor
