@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from datetime import timedelta
 import logging
 import time
@@ -53,17 +54,20 @@ class Monitor:
         self.running = False
         self.task = None
         self.dirty = False
+        self.edges = []
+        self.startup_recheck = set()
 
     async def load(self):
         stored = await self.store.async_load()
         if isinstance(stored, dict):
             self.data.update(stored)
+        self.startup_recheck = set(self.data["incidents"])
 
     def register(self):
         entity_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id})
         incident_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id,
                                       vol.Required("incident_id"): cv.string})
-        for action in ("acknowledge", "silence_lights", "snooze"):
+        for action in ("acknowledge", "silence_lights", "snooze", "retire_incident"):
             self.hass.services.async_register(DOMAIN, action, self.command, schema=incident_schema)
         self.hass.services.async_register(DOMAIN, "start_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "cancel_test", self.command, schema=entity_schema)
@@ -85,6 +89,13 @@ class Monitor:
 
     @callback
     def changed(self, event):
+        # Preserve even brief wet/dry transitions before reconciliation runs.
+        if getattr(event, "event_type", None) == "state_changed":
+            eid = event.data.get("entity_id")
+            new = event.data.get("new_state")
+            old = event.data.get("old_state")
+            if eid in self.rows and new and (not old or old.state != new.state):
+                self.edges.append((eid, new.state, new.last_changed.timestamp()))
         self.dirty = True
         if self.running and (self.task is None or self.task.done()):
             self.task = self.hass.async_create_task(self.drain())
@@ -220,49 +231,13 @@ class Monitor:
         for eid in set(pending) - set(rows):
             del pending[eid]
             changed = True
+        # Consume exact captured state edges in order before examining current states.
+        edges, self.edges = self.edges, []
+        for eid, state, observed_at in edges:
+            if eid in rows:
+                changed = self.process_incident(eid, rows[eid], state, observed_at, events) or changed
         for eid, row in rows.items():
-            state = row["state"]
-            inc = incidents.get(eid)
-            test = pending.get(eid)
-            if test and now > test["expires"]:
-                self.log("test_expired", row, now, "Physical wet/dry test was not completed.")
-                del pending[eid]
-                test = None
-                changed = True
-            if state == "on":
-                if inc is None:
-                    inc = {"id": uuid.uuid4().hex, "name": row["name"], "area": row["area"],
-                           "started": now, "last_alert": now, "acknowledged": False,
-                           "lights_muted": False, "snooze_until": 0, "test": bool(test)}
-                    incidents[eid] = inc
-                    if test:
-                        test["wet"] = True
-                    events.append(self.event("leak", row, now, inc))
-                    self.log("leak", row, now, "Physical test" if test else "")
-                    changed = True
-                else:
-                    if inc.pop("missing", False):
-                        changed = True
-                    if not inc["acknowledged"] and (restarting or (now >= inc.get("snooze_until", 0)
-                            and now-inc["last_alert"] >= self.config["reminder_minutes"]*60)):
-                        events.append(self.event("restart" if restarting else "reminder", row, now, inc))
-                        inc["last_alert"] = now
-                        changed = True
-            elif state == "off" and inc:
-                duration = round((now-inc["started"])/60, 1)
-                events.append(self.event("dry", row, now, inc, f"Detected for about {duration} minutes; verify the source is resolved."))
-                self.log("dry", row, now, f"{duration} minutes")
-                del incidents[eid]
-                if test and test.get("wet") and inc.get("test"):
-                    self.data["tests"][eid] = now
-                    del pending[eid]
-                    self.log("test_passed", row, now, "Wet and dry transitions observed")
-                changed = True
-            elif state not in {"on", "off"} and inc and not inc["acknowledged"]:
-                if now >= inc.get("snooze_until", 0) and now-inc["last_alert"] >= self.config["reminder_minutes"]*60:
-                    events.append(self.event("reminder", row, now, inc, "Sensor is now unavailable; leak clearance has NOT been confirmed."))
-                    inc["last_alert"] = now
-                    changed = True
+            changed = self.process_incident(eid, row, row["state"], now, events, restarting) or changed
 
             issue = []
             if row["low_flag"] or any(b["value"] is not None and b["value"] < self.config["battery_threshold"] for b in row["batteries"]):
@@ -300,6 +275,63 @@ class Monitor:
         for event in events:
             self.hass.bus.async_fire(EVENT, event)
 
+    def process_incident(self, eid, row, state, now, events, restarting=False):
+        incidents = self.data["incidents"]
+        pending = self.data["pending"]
+        changed = False
+        inc = incidents.get(eid)
+        test = pending.get(eid)
+        if test and now > test["expires"]:
+            self.log("test_expired", row, now, "Physical wet/dry test was not completed.")
+            del pending[eid]
+            test = None
+            if inc and inc.get("test"):
+                inc["test"] = False
+                inc["acknowledged"] = False
+                inc["last_alert"] = now
+                events.append(self.event("leak", row, now, inc, "Physical test expired without dry confirmation."))
+            changed = True
+        if state == "on":
+            if inc is None:
+                self.startup_recheck.discard(eid)
+                inc = {"id": uuid.uuid4().hex, "name": row["name"], "area": row["area"],
+                       "started": now, "last_alert": now, "acknowledged": False,
+                       "lights_muted": False, "snooze_until": 0, "test": bool(test)}
+                incidents[eid] = inc
+                if test:
+                    test["wet"] = True
+                events.append(self.event("leak", row, now, inc))
+                self.log("leak", row, now, "Physical test" if test else "")
+                changed = True
+            else:
+                if inc.pop("missing", False):
+                    changed = True
+                restart_due = eid in self.startup_recheck or restarting
+                if not inc["acknowledged"] and (restart_due or (now >= inc.get("snooze_until", 0)
+                        and now-inc["last_alert"] >= self.config["reminder_minutes"]*60)):
+                    events.append(self.event("restart" if restart_due else "reminder", row, now, inc))
+                    inc["last_alert"] = now
+                    changed = True
+                self.startup_recheck.discard(eid)
+        elif state == "off" and inc:
+            self.startup_recheck.discard(eid)
+            duration = round((now-inc["started"])/60, 1)
+            events.append(self.event("dry", row, now, inc, f"Detected for about {duration} minutes; verify the source is resolved."))
+            self.log("dry", row, now, f"{duration} minutes")
+            del incidents[eid]
+            if test and test.get("wet") and inc.get("test"):
+                self.data["tests"][eid] = now
+                del pending[eid]
+                self.log("test_passed", row, now, "Wet and dry transitions observed")
+            changed = True
+        elif state not in {"on", "off"} and inc and not inc["acknowledged"]:
+            if now >= inc.get("snooze_until", 0) and now-inc["last_alert"] >= self.config["reminder_minutes"]*60:
+                events.append(self.event("reminder", row, now, inc, "Sensor is now unavailable; leak clearance has NOT been confirmed."))
+                inc["last_alert"] = now
+                changed = True
+
+        return changed
+
     def publish(self):
         rows = []
         for eid, row in self.rows.items():
@@ -310,12 +342,12 @@ class Monitor:
             item["test_pending"] = self.data["pending"].get(eid)
             rows.append(item)
         active = self.data["incidents"]
-        self.hass.states.async_set(STATUS, str(len(active)), {
+        self.hass.states.async_set(STATUS, str(len(active)), deepcopy({
             "friendly_name": "Leak Listener", "icon": "mdi:water-alert",
             "sensors": rows, "active_incidents": active,
             "history": self.data["history"], "battery_threshold": self.config["battery_threshold"],
             "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
-        })
+        }))
 
     async def command(self, call):
         action = call.service
@@ -327,12 +359,18 @@ class Monitor:
                 self.hass.bus.async_fire(EVENT, self.event("test", row, now, detail="No actual water leak is implied."))
                 return
             row = self.rows.get(eid)
-            if action in {"acknowledge", "silence_lights", "snooze"}:
+            if action in {"acknowledge", "silence_lights", "snooze", "retire_incident"}:
                 inc = self.data["incidents"].get(eid)
                 if not inc or inc["id"] != call.data["incident_id"]:
                     raise HomeAssistantError("Incident is no longer current")
                 row = row or {"entity_id": eid, "name": inc["name"], "area": inc["area"]}
-                if action == "acknowledge":
+                if action == "retire_incident":
+                    if not inc.get("missing") or eid in self.rows:
+                        raise HomeAssistantError("Only a removed sensor incident can be retired; verify the source is dry first")
+                    del self.data["incidents"][eid]
+                    self.startup_recheck.discard(eid)
+                    self.hass.bus.async_fire(EVENT, self.event("dry", row, now, inc, "Manually retired after sensor removal; dry state was not observed."))
+                elif action == "acknowledge":
                     inc["acknowledged"] = True
                     inc["lights_muted"] = True
                 elif action == "silence_lights":
@@ -342,7 +380,7 @@ class Monitor:
                     inc["acknowledged"] = False
                 self.log(action, row, now)
             elif action == "start_test":
-                if not row or row["state"] != "off" or eid in self.data["incidents"]:
+                if not row or row["state"] != "off" or eid in self.data["incidents"] or eid in self.data["pending"]:
                     raise HomeAssistantError("Start a physical test only with a dry monitored sensor")
                 self.data["pending"][eid] = {"expires": now+900, "wet": False}
                 self.log("test_started", row, now)
