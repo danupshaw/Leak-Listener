@@ -20,6 +20,8 @@ input_boolean:
   leak_listener_mute_tablet:
     name: Mute Salon tablet alerts
     icon: mdi:tablet
+  leak_listener_watchdog_alerted:
+    name: Leak Listener watchdog warning sent
   leak_listener_flash:
     name: Leak Listener light flashing
     icon: mdi:lightbulb-alert
@@ -39,7 +41,7 @@ automation:
       # Leave empty until specific compatible lights have been chosen and tested.
       flash_entities: []
       phone_tag: "{{ 'leak-listener-' ~ (notice.incident_id or notice.entity_id) }}"
-      persistent_id: "{{ 'leak_listener_' ~ (notice.incident_id if notice.kind in ['leak','reminder','restart','dry','removed'] and notice.incident_id else notice.entity_id) }}"
+      persistent_id: "{{ 'leak_listener_' ~ (notice.incident_id if notice.kind in ['leak','reminder','restart','dry','removed','retired'] and notice.incident_id else notice.entity_id) }}"
       phone_actions: >-
         {% set open = {'action':'URI','title':'Open Leak Listener','uri':'/leak-sensors/overview'} %}
         {% if notice.critical and notice.incident_id %}
@@ -122,3 +124,54 @@ automation:
                   entity_id: "{{ flash_entities }}"
                 data:
                   flash: short
+  - id: leak_listener_watchdog
+    alias: Leak Listener - Monitoring engine watchdog
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    actions:
+      - if:
+          - condition: template
+            value_template: >-
+              {% set s = states.sensor.leak_listener_status %}
+              {{ s is undefined or s.state in ['unknown','unavailable'] or
+                 (as_timestamp(now()) - as_timestamp(s.last_reported, 0)) > 180 }}
+        then:
+          - condition: state
+            entity_id: input_boolean.leak_listener_watchdog_alerted
+            state: "off"
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.leak_listener_watchdog_alerted
+          - event: leak_listener_alert
+            event_data:
+              kind: health
+              entity_id: monitoring_engine
+              name: Leak Listener
+              area: Home
+              title: Leak Listener monitoring engine offline
+              message: Leak Listener has not reported for more than three minutes or is missing. Check Home Assistant and your sensors; protection may not be working.
+              critical: false
+              flash_allowed: false
+              incident_id: ""
+        else:
+          - if:
+              - condition: state
+                entity_id: input_boolean.leak_listener_watchdog_alerted
+                state: "on"
+            then:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.leak_listener_watchdog_alerted
+              - event: leak_listener_alert
+                event_data:
+                  kind: health_clear
+                  entity_id: monitoring_engine
+                  name: Leak Listener
+                  area: Home
+                  title: Leak Listener engine reporting again
+                  message: The monitoring engine is reporting again. Verify sensor health on the dashboard.
+                  critical: false
+                  flash_allowed: false
+                  incident_id: ""
