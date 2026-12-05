@@ -1,0 +1,32 @@
+# Acceptance testing before v1.0.0
+
+Record date, sensor, expected result, actual result and pass/fail. A sent notification is not proof of received delivery. Do not wet the sensor electronics; briefly bridge the sensing contacts with a damp cloth according to the manufacturer, then dry them. Avoid testing on energized or hazardous equipment.
+
+| Check | Expected |
+|---|---|
+| HA Check configuration and restart | No errors, both automations enabled, status sensor exists |
+| Initial discovery | Six current moisture sensors and six batteries, Dishwasher ~13.5% at baseline |
+| Overview and selection | Hide a dry sensor, active and health warning still appear regardless; Select all restores display; new sensor displayed automatically |
+| Test notification | iPhone critical alert actually sounds with Silent/Focus enabled, backup text arrives, persistent HA notice, Salon tablet receives push, Alexa announces on intended devices |
+| Physical test L1 through L6 individually | Wet incident opens, location-specific alert arrives, sensor dry closes incident, last passed timestamp updates |
+| Two simultaneous sensors | Separate incident IDs and reminders; acknowledgment of one doesn't affect other |
+| Acknowledge | Only chosen incident's reminders stop; stays visibly wet |
+| Snooze | Reminders resume after configured interval |
+| Silence lights only | No future flashes for chosen incident; other notifications continue; test only after selecting compatible lights |
+| Repeat interval | Unacknowledged active incident repeats near five minutes; dry stops repeats |
+| Dry confirmation | Resolution notification, duration, persistent warning replaced |
+| Sensor unavailable during leak | Incident stays open and reminds; no false dry notification |
+| Restart while wet | Unacknowledged existing incident re-alerts after HA starts, acknowledgment/snooze state retained as designed (startup re-alert overrides snooze for wet unacknowledged sensor) |
+| Startup with previously unseen wet sensor | New incident detected without requiring transition |
+| Battery alert | Dishwasher low percentage causes health warning even if manufacturer's low flag is off |
+| Offline detection | Safely disconnect one test sensor and verify HA unavailable or missing telemetry behavior; restore battery and confirm health clears |
+| Stale detection | Validate actual device report cadence, temporarily use a reasonable shorter stale threshold in controlled test, restore 48 h or agreed threshold |
+| Add/remove | Pair/enable a test moisture sensor without editing package or dashboard; verify discovered automatically and alerts; remove/disable and verify coverage warning |
+| Removed wet incident | Keep warning until manually retired after verifying safe |
+| Engine watchdog | Simulate missing status only in a test instance; watchdog alerts while HA is running |
+| UI | iPhone and Salon tablet render, controls accessible, no unexpected device actions |
+| Optional lights | Only after explicit target selection, test short flash, no change to unrelated lights; verify global disable and remote per-incident silence |
+| Logs | No exceptions, repeated writes, or widespread event subscriptions |
+
+## Development tests
+From repository root: `python -m unittest discover -s tests -v`, `python -m compileall -q custom_components tests`, and `node --check config/www/leak-listener.js`. The incident tests isolate the actual Python methods using AST; they do not establish Home Assistant integration compatibility or real notification delivery.
