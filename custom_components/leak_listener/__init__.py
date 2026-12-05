@@ -43,10 +43,10 @@ async def async_setup(hass, config):
 class Monitor:
     def __init__(self, hass, config):
         self.hass = hass
-        self.config = config
+        self.config = dict(config)
         self.store = Store(hass, 1, DOMAIN)
         self.lock = asyncio.Lock()
-        self.data = {"incidents": {}, "health": {}, "tests": {}, "pending": {}, "history": [], "known": {}}
+        self.data = {"incidents": {}, "health": {}, "tests": {}, "pending": {}, "history": [], "known": {}, "settings": {}}
         self.started = time.time()
         self.unsubscribe = None
         self.watched = set()
@@ -62,6 +62,7 @@ class Monitor:
         if isinstance(stored, dict):
             self.data.update(stored)
         self.startup_recheck = set(self.data["incidents"])
+        self.config.update(self.data.get("settings", {}))
 
     def register(self):
         entity_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id})
@@ -72,6 +73,12 @@ class Monitor:
         self.hass.services.async_register(DOMAIN, "start_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "cancel_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "test_notification", self.command, schema=vol.Schema({}))
+        self.hass.services.async_register(DOMAIN, "configure", self.command, schema=vol.Schema({
+            vol.Optional("battery_threshold"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)),
+            vol.Optional("reminder_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
+            vol.Optional("offline_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
+            vol.Optional("stale_hours"): vol.All(vol.Coerce(float), vol.Range(min=0,max=720)),
+        }))
         self.hass.bus.async_listen("mobile_app_notification_action", self.mobile_action)
         if self.hass.is_running:
             self.start(None)
@@ -318,7 +325,9 @@ class Monitor:
                 restart_due = eid in self.startup_recheck or restarting
                 if not inc["acknowledged"] and (restart_due or (now >= inc.get("snooze_until", 0)
                         and now-inc["last_alert"] >= self.config["reminder_minutes"]*60)):
-                    events.append(self.event("restart" if restart_due else "reminder", row, now, inc))
+                    kind = "restart" if restart_due else "reminder"
+                    events.append(self.event(kind, row, now, inc))
+                    self.log(kind, row, now)
                     inc["last_alert"] = now
                     changed = True
                 self.startup_recheck.discard(eid)
@@ -336,6 +345,7 @@ class Monitor:
         elif state not in {"on", "off"} and inc and not inc["acknowledged"]:
             if now >= inc.get("snooze_until", 0) and now-inc["last_alert"] >= self.config["reminder_minutes"]*60:
                 events.append(self.event("reminder", row, now, inc, "Sensor is now unavailable; leak clearance has NOT been confirmed."))
+                self.log("reminder", row, now, "Sensor unavailable; dry not confirmed")
                 inc["last_alert"] = now
                 changed = True
 
@@ -356,6 +366,7 @@ class Monitor:
             "sensors": rows, "active_incidents": active,
             "history": self.data["history"], "battery_threshold": self.config["battery_threshold"],
             "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
+            "stale_hours": self.config["stale_hours"],
         }))
 
     async def command(self, call):
@@ -363,8 +374,17 @@ class Monitor:
         eid = call.data.get("entity_id")
         async with self.lock:
             now = time.time()
+            if action == "configure":
+                self.data["settings"].update(call.data)
+                self.config.update(call.data)
+                await self.save()
+                await self.scan_locked()
+                return
             if action == "test_notification":
                 row = {"entity_id": "test", "name": "Notification test", "area": "Home"}
+                self.log("test_notification", row, now)
+                await self.save()
+                self.publish()
                 self.hass.bus.async_fire(EVENT, self.event("test", row, now, detail="No actual water leak is implied."))
                 return
             row = self.rows.get(eid)
