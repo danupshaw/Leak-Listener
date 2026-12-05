@@ -1,0 +1,10 @@
+{
+  "domain": "leak_listener",
+  "name": "Leak Listener",
+  "version": "0.1.0",
+  "documentation": "https://github.com/danupshaw/Leak-Listener",
+  "dependencies": [],
+  "codeowners": [],
+  "iot_class": "local_push",
+  "requirements": []
+}
