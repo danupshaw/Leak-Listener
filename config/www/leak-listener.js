@@ -145,7 +145,15 @@ class LeakListenerCard extends HTMLElement {
         card.append(box);
       }
     } else if (view==="settings") {
-      card.append(this.el("p","Battery warning below "+a.battery_threshold+"% · reminders every "+a.reminder_minutes+" min · offline grace "+a.offline_minutes+" min","muted"));
+      card.append(this.el("p","Monitoring thresholds are shared across devices and retained after restart.","muted"));
+      const fields={};
+      for(const [key,label,min,max,step] of [["battery_threshold","Low battery (%)",0,100,1],["reminder_minutes","Reminder (minutes)",1,1440,1],["offline_minutes","Offline grace (minutes)",1,1440,1],["stale_hours","Telemetry warning (hours; 0 disables)",0,720,1]]){
+        const line=this.el("label",undefined,"row");
+        const input=this.el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a[key];input.style.width="75px";input.style.height="auto";fields[key]=input;
+        line.append(this.el("span",label,"grow"),input);card.append(line);
+      }
+      card.append(this.button("Save monitoring settings",()=>{const values={};for(const [key,input] of Object.entries(fields)){if(!input.checkValidity()||input.value===""){input.reportValidity();return;}values[key]=Number(input.value);}this.command("configure",values);}));
+
       card.append(this.button("Send TEST notification to enabled channels",()=>this.command("test_notification")));
       card.append(this.el("h3","Physical sensor tests"));
       card.append(this.el("p","Start a test on a dry sensor, wet its contacts briefly, then dry them. Alerts still fire and are marked TEST. Complete within 15 minutes.","muted"));
