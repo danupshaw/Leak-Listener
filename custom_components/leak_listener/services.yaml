@@ -1,0 +1,105 @@
+acknowledge:
+  name: Acknowledge incident
+  description: Stop repeat alerts for this incident without clearing its wet status.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    incident_id:
+      required: true
+      selector:
+        text:
+silence_lights:
+  name: Silence lights only
+  description: Prevent subsequent optional flashes for this incident without silencing other notifications.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    incident_id:
+      required: true
+      selector:
+        text:
+snooze:
+  name: Snooze incident
+  description: Delay incident reminders for the configured reminder interval.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    incident_id:
+      required: true
+      selector:
+        text:
+retire_incident:
+  name: Retire removed sensor incident
+  description: Only after physically verifying the source is safe; does not establish a dry reading.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        text:
+    incident_id:
+      required: true
+      selector:
+        text:
+start_test:
+  name: Start physical sensor test
+  description: Mark a dry sensor for an observed wet and dry test. Real notifications remain enabled.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+            - device_class: moisture
+cancel_test:
+  name: Cancel physical sensor test
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+test_notification:
+  name: Test notification delivery
+  description: Send a clearly labeled test to all enabled delivery channels.
+configure:
+  name: Configure monitoring thresholds
+  description: Update and persist monitoring thresholds without restarting.
+  fields:
+    battery_threshold:
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    reminder_minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+    offline_minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+    stale_hours:
+      selector:
+        number:
+          min: 0
+          max: 720
+          unit_of_measurement: h
