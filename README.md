@@ -1,2 +1,34 @@
-# Leak-Listener
-A dashboard and automation to integrate your water leak sensors into Home Assistant.
+# Leak Listener
+
+A water-leak monitoring dashboard and automation for Home Assistant that automatically adapts to changes in the sensor inventory.
+
+**Current status: v0.1.0 development candidate — not installed, validated or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
+
+## Features
+
+- Automatically discovers enabled moisture-class binary sensors and their same-device battery sensors.
+- Responsive three-view dashboard: overview with active incidents and battery panel, sensor selection, and settings/history.
+- Display selection is stored on the browser; it never disables protection. Newly added sensors appear by default.
+- Per-incident reminders, acknowledgment, snooze, and independent light silence; dry notification and duration.
+- Restart reconciliation; low battery, offline, missing battery, stale telemetry and removed coverage warnings.
+- Physical sensor tests with stored pass times, plus a clearly marked notification test.
+- Local history, configurable thresholds and independent native monitoring watchdog.
+- Private household delivery package: critical iPhone push, backup text, persistent notification, Alexa and Salon tablet; optional flash disabled pending target selection.
+
+## Start here
+
+Read [INSTALL.md](INSTALL.md) for exact paths, configuration and rollback. Complete [TESTING.md](TESTING.md) before relying on the monitor. See [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `custom_components/leak_listener/` | Local discovery, incident logic, service handlers and durable storage |
+| `config/packages/leak_listener.yaml` | Household delivery and watchdog automations and helper toggles |
+| `config/dashboards/leak-listener.yaml` | Lovelace dashboard |
+| `config/www/leak-listener.js` | Dynamic dashboard card |
+| `tests/` | Isolated incident logic tests |
+
+No external cloud API is required for the local monitoring engine; iPhone push, Alexa and backup text may rely on external delivery services. A complete HA/power/network failure cannot be reported by the HA-based watchdog. Actual sensor availability and telemetry depend on device integrations. No automatic water shutoff or Cottage Dash change is included.
+
+Public-release preparation: keep household-specific notification targets separate from the reusable integration and card. This private development repository currently includes household notify service IDs, so remove or replace those before making it public.
