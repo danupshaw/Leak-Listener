@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — development candidate
+- Individually colored automation icons matching the design preview.
+- Notification destinations card with icons, actual configured friendly names, a full-width configuration link, and no duplicate raw heading or wrapper.
+- Separate recent events summary and Long-term History navigation tab.
+- Prioritize acknowledgment, snooze duration and light silence in three mobile actions (Android limit); tap notification body to open the panel and expand for actions.
+- Document future Cottage Dash and HomeStar incident controls; no changes to either project in this release.
+
 ## 0.4.0 — development candidate
 - Compact photo gallery and image modal with top close button, backdrop click and Escape.
 - Responsive automation cards with larger names and icons; active incident controls on Overview and Automations.
