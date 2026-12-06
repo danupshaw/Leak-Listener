@@ -194,11 +194,17 @@ class LeakListenerCard extends HTMLElement {
     const names={phone:"Critical phone push",tablet:"Tablet push",text:"Backup text",voice:"Alexa announcements",lights:"Short light flashes"};
     const rules=a.rules||[],targets=a.notification_targets||{};
     if(!rules.length){card.append(this.el("p","Automation controls unavailable. Update/restart the integration.","warn"));return;}
+    const current=Object.entries(a.active_incidents||{});
+    if(current.length){
+      const alarms=this.el("div",undefined,"item wet");alarms.append(this.el("h3","Active leak alarms","danger"),this.el("p","Acknowledge stops repeated alarms for that incident; snooze only delays them. The sensor remains monitored.","muted small"));
+      for(const [eid,inc] of current){const item=this.el("div",undefined,"item");item.append(this.el("strong",inc.name+" · "+inc.area),this.incidentControls(inc,eid));alarms.append(item);}
+      card.append(alarms);
+    }else card.append(this.el("p","No active leak alarms to acknowledge. When a sensor reports water, Acknowledge and Snooze appear here and on Overview. You can also use your phone notification actions.","muted small"));
     const grid=this.el("div",undefined,"rule-grid");
     const icons={leak:"mdi:water-alert",reminder:"mdi:timer-alert-outline",restart:"mdi:restart",dry:"mdi:check-circle-outline",health:"mdi:battery-alert",health_clear:"mdi:heart-pulse",removed:"mdi:radar",retired:"mdi:archive-check-outline",watchdog:"mdi:shield-check-outline",test:"mdi:bell-ring-outline"};
     for(const rule of rules){
       const item=this.el("div",undefined,"item rule-card");
-      const snoozed=(rule.snooze_until||0)>Date.now()/1000;
+      const snoozed=rule.snoozed??((rule.snooze_until||0)>Date.now()/1000);
       const line=this.el("div",undefined,"row");
       line.append(this.mdi(icons[rule.id]||"mdi:cog"),this.el("strong",rule.label,"grow rule-title"),this.el("span",snoozed?"Snoozed":rule.status==="active"?"Enabled":rule.status==="paused"?"Paused":"Deleted",rule.status==="active"&&!snoozed?"good":"warn"));
       if(snoozed)item.append(this.el("p","Delivery snoozed until "+this.format(rule.snooze_until),"warn small"));
