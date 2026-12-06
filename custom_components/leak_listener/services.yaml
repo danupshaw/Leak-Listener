@@ -28,7 +28,7 @@ silence_lights:
         text:
 snooze:
   name: Snooze incident
-  description: Delay incident reminders for a selected interval, or use the configured default.
+  description: Delay incident reminders for a selected interval, or use the configured default alarm snooze.
   fields:
     entity_id:
       required: true
@@ -106,6 +106,13 @@ configure:
           max: 100
           unit_of_measurement: "%"
     reminder_minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+    snooze_minutes:
+      name: Default alarm snooze
       selector:
         number:
           min: 1
