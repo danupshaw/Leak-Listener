@@ -1,0 +1,23 @@
+# Marketplace installation — v0.2.0 development candidate
+
+The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
+
+## Publication gate
+
+Home Assistant Marketplace (2026.11+) only installs public GitHub repositories. This master repository is private and includes historical household-specific notification configuration. **Do not make this repository public.** Publish a separate clean public repository from an explicit allowlist, after owner approval, containing custom_components/leak_listener/, hacs.json, a sanitized README, license and development tests. Do not copy legacy config/, installer, private history, installation notes, or household service names. A fresh public repository must not inherit private Git history.
+
+## Installation after public repository is available
+
+1. Settings → Marketplace → menu → Custom repositories → add the public repository as Integration. Connect GitHub if prompted; no private-repo access is granted.
+2. Open Leak Listener in Marketplace and install. Follow any restart repair if requested. HA 2026.12 or later is required.
+3. Settings → Devices & Services → Add integration → Leak Listener. Select the actual notification services from dropdowns: critical iPhone, standard tablet, backup text, Alexa announcement services. Persistent HA notifications are always enabled. Choose lights only when ready to test short flashes; default off. You can leave a channel empty and change it later through integration options.
+4. Open the new **Leak Listener** sidebar panel. The integration registers and serves its own bundled panel. The previously pasted Leak Sensors dashboard is not required; leave it alone, hide it, or delete it manually after confirming the new panel works.
+5. Use Settings & History to send a notification test. Confirm receipt and complete TESTING.md.
+
+## Legacy migration
+
+If the only previous step was pasting dashboard YAML, no cleanup is necessary. If you actually installed the old YAML package, disable/remove that package and restart before setting up the GUI integration; otherwise its notification automations might still deliver duplicate alerts. Do not run the old installer after switching to the GUI build. Persisted incident history uses the same storage key and will be reused.
+
+## Validation and known limits
+
+This is a development candidate, not yet a stable production release. Native HA persistent notifications and the integration event-based delivery replace the legacy YAML delivery and watchdog automations. The integration exposes the leak_listener_alert event for additional user automations; its watchdog cannot report a full Home Assistant outage or disabled integration. No water valve or Cottage Dash changes. Mobile and Alexa delivery require corresponding integrations to be working; text delivery must be tested. Notification choices are stored in the local HA config entry, not in published code. Dashboard selection remains per browser. The standalone panel uses the existing battery-state-card if registered, otherwise falls back to a native-style battery list. Verify its rendering and settings on real clients. 
