@@ -17,7 +17,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError
 from .delivery import Delivery
-from . import panel, control
+from . import panel, control, buttons
 from .photos import Photos
 from .history import History
 
@@ -30,13 +30,14 @@ CONFIG_SCHEMA = vol.Schema({
     DOMAIN: vol.Schema({
         vol.Optional("battery_threshold", default=20): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)),
         vol.Optional("reminder_minutes", default=5): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
+        vol.Optional("snooze_minutes", default=15): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
         vol.Optional("offline_minutes", default=10): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
         vol.Optional("stale_hours", default=48): vol.All(vol.Coerce(float), vol.Range(min=0,max=720)),
         vol.Optional("exclude", default=[]): vol.All(cv.ensure_list, [cv.entity_id]),
     })
 }, extra=vol.ALLOW_EXTRA)
 
-DEFAULT_CONFIG = {"battery_threshold": 20, "reminder_minutes": 5, "offline_minutes": 10,
+DEFAULT_CONFIG = {"battery_threshold": 20, "reminder_minutes": 5, "snooze_minutes": 15, "offline_minutes": 10,
                   "stale_hours": 48, "exclude": []}
 
 async def async_setup(hass, config):
@@ -98,6 +99,9 @@ class Monitor:
         self.archive = History(hass.config.path(".storage", "leak_listener_history.sqlite3"))
         self.archive_ready = False
         self.button_unsub = None
+        self.native_button_unsubs = []
+        self.native_button_task = None
+        self.button_binding_errors = []
 
     async def load(self):
         stored = await self.store.async_load()
@@ -128,6 +132,7 @@ class Monitor:
         self.hass.services.async_register(DOMAIN, "configure", self.command, schema=vol.Schema({
             vol.Optional("battery_threshold"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)),
             vol.Optional("reminder_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
+            vol.Optional("snooze_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
             vol.Optional("offline_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
             vol.Optional("stale_hours"): vol.All(vol.Coerce(float), vol.Range(min=0,max=720)),
         }))
@@ -141,6 +146,7 @@ class Monitor:
     def start(self, event):
         self.running = True
         self.bind_buttons()
+        self.native_button_task = self.hass.async_create_task(self.start_native_buttons())
         for event_type in ("entity_registry_updated", "device_registry_updated", "area_registry_updated"):
             self.unsubs.append(self.hass.bus.async_listen(event_type, self.changed))
         self.start_task = self.hass.async_create_task(self.scan(restarting=True))
@@ -157,10 +163,13 @@ class Monitor:
         if self.unsubscribe:
             self.unsubscribe()
             self.unsubscribe = None
-        for task in (self.start_task, self.task):
+        for task in (self.start_task, self.task, self.native_button_task):
             if task and not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+        for unsub in self.native_button_unsubs:
+            unsub()
+        self.native_button_unsubs.clear()
         for service in ("acknowledge", "silence_lights", "snooze", "retire_incident",
                         "start_test", "cancel_test", "test_notification", "configure", "resume_incident", "control_active_alarms"):
             self.hass.services.async_remove(DOMAIN, service)
@@ -172,9 +181,49 @@ class Monitor:
             self.button_unsub()
             self.button_unsub = None
         cfg = self.data["button_controls"]
-        entities = list({cfg.get(k) for k in ("snooze_entity", "ack_entity")} - {None, ""})
+        entities = [eid for eid in {cfg.get(k) for k in ("snooze_entity", "ack_entity")} if eid and eid.startswith("event.")]
         if self.running and entities:
             self.button_unsub = async_track_state_change_event(self.hass, entities, self.button_pressed)
+
+    async def start_native_buttons(self):
+        async with self.lock:
+            await self.bind_native_buttons()
+            self.publish()
+
+    async def bind_native_buttons(self):
+        for unsub in self.native_button_unsubs:
+            unsub()
+        self.native_button_unsubs.clear()
+        self.button_binding_errors = []
+        if not self.running:
+            return
+        cfg = self.data["button_controls"]
+        for role in ("snooze", "ack"):
+            entity, press = cfg.get(role+"_entity", ""), cfg.get(role+"_event", "")
+            if not entity.startswith("device:"):
+                continue
+            operation = "acknowledge" if role == "ack" else "snooze"
+            def action_for(role, entity, press, operation):
+                # Suppress startup/subscription replay; Zigbee action topics should not retain presses.
+                armed_after = time.monotonic() + 3
+                @callback
+                def pressed(variables, context=None):
+                    active = self.data["button_controls"]
+                    if not self.running or time.monotonic() < armed_after or active.get(role+"_entity") != entity or active.get(role+"_event") != press:
+                        return
+                    ids = {eid: inc["id"] for eid, inc in self.data["incidents"].items() if not inc.get("acknowledged")}
+                    if ids:
+                        self.hass.async_create_task(self.apply_button(operation, active["minutes"], ids))
+                return pressed
+            try:
+                unsub = await buttons.attach(self.hass, entity, press, action_for(role, entity, press, operation))
+                if not self.running:
+                    unsub()
+                    return
+                self.native_button_unsubs.append(unsub)
+            except Exception:
+                self.button_binding_errors.append(role + ": could not attach selected device trigger; reselect and save")
+                _LOGGER.exception("Could not attach Leak Listener physical button (%s)", role)
 
     @callback
     def button_pressed(self, event):
@@ -516,9 +565,10 @@ class Monitor:
             "history": self.data["history"][:100], "archive_ready": self.archive_ready,
             "hidden_sensors": self.data.get("hidden_sensors", []),
             "button_controls": self.data.get("button_controls", {}),
+            "button_binding_errors": self.button_binding_errors,
             "entry_id": self.delivery.entry.entry_id if self.delivery else None,
             "battery_threshold": self.config["battery_threshold"],
-            "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
+            "reminder_minutes": self.config["reminder_minutes"], "snooze_minutes": self.config.get("snooze_minutes", 15), "offline_minutes": self.config["offline_minutes"],
             "stale_hours": self.config["stale_hours"],
             "rules": self.delivery.rules.snapshot() if self.delivery else [],
             "notification_targets": self.delivery.targets() if self.delivery else {},
@@ -564,7 +614,7 @@ class Monitor:
                     inc["acknowledged"] = False
                     inc["last_alert"] = now
                 else:
-                    inc["snooze_until"] = now + call.data.get("minutes", self.config["reminder_minutes"])*60
+                    inc["snooze_until"] = now + call.data.get("minutes", self.config.get("snooze_minutes", 15))*60
                     inc["acknowledged"] = False
                 self.log(action, row, now, f"Until {inc['snooze_until']}" if action == "snooze" else "")
             elif action == "start_test":
