@@ -17,7 +17,7 @@ A water-leak monitoring dashboard and automation for Home Assistant that automat
 
 ## Start here
 
-Read [INSTALL.md](INSTALL.md) for exact paths, configuration and rollback. Complete [TESTING.md](TESTING.md) before relying on the monitor. See [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
+For the existing household dashboard, use the [single-file installer](install-leak-listener.py) in Advanced SSH & Web Terminal. Read [INSTALL.md](INSTALL.md) for exact paths, configuration and rollback. Complete [TESTING.md](TESTING.md) before relying on the monitor. See [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository layout
 
