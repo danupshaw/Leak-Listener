@@ -176,6 +176,26 @@ class LeakListenerCard extends HTMLElement {
       document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     }catch(err){alert("History export failed: "+(err.message||err));}finally{this._exportBusy=false;this.render();}
   }
+  buttons(card,a) {
+    card.append(this.el("p","Assign a physical Zigbee button to snooze or acknowledge current leak alarms without opening the dashboard. No button is assigned by default. New incidents are never suppressed.","muted"));
+    if(!this._hass.user?.is_admin){card.append(this.el("p","An administrator can change these shared settings.","muted"));return;}
+    const cfg=a.button_controls||{}, fields={};
+    const candidates=Object.values(this._hass.states).filter(s=>s.entity_id.startsWith("event.")&&Array.isArray(s.attributes.event_types)).sort((x,y)=>String(x.attributes.friendly_name||x.entity_id).localeCompare(String(y.attributes.friendly_name||y.entity_id)));
+    for(const [role,title] of [["snooze","Snooze current alarms"],["ack","Acknowledge current alarms (stop repeats)"]]){
+      const item=this.el("div",undefined,"item");item.append(this.el("h3",title));
+      const entity=this.el("select"),event=this.el("select");entity.setAttribute("aria-label",title+" button");event.setAttribute("aria-label",title+" press");
+      const empty=this.el("option","Not assigned");empty.value="";entity.append(empty);
+      for(const state of candidates){const o=this.el("option",state.attributes.friendly_name||state.entity_id);o.value=state.entity_id;entity.append(o);}
+      if(cfg[role+"_entity"]&&!candidates.some(s=>s.entity_id===cfg[role+"_entity"])){const o=this.el("option",cfg[role+"_entity"]+" (unavailable)");o.value=cfg[role+"_entity"];entity.append(o);}
+      entity.value=cfg[role+"_entity"]||"";
+      const fill=(saved)=>{event.replaceChildren();const blank=this.el("option","Choose press type");blank.value="";event.append(blank);const st=this._hass.states[entity.value];for(const kind of st?.attributes?.event_types||[]){const o=this.el("option",kind.replaceAll("_"," "));o.value=kind;event.append(o);}event.value=saved||"";};
+      fill(cfg[role+"_event"]);entity.onchange=()=>fill("");fields[role]={entity,event};item.append(entity,event);card.append(item);
+    }
+    const mins=this.el("input");mins.type="number";mins.min="1";mins.max="1440";mins.value=cfg.minutes||15;mins.style.cssText="width:80px;height:auto";const label=this.el("label","Button snooze duration (minutes): ");label.append(mins);card.append(label);
+    card.append(this.button("Save physical button settings",async()=>{if(!mins.checkValidity()||!mins.value)return;for(const role of ["snooze","ack"]){if(Boolean(fields[role].entity.value)!==Boolean(fields[role].event.value)){alert("Select both a button and press type, or leave both unassigned.");return;}}try{await this.ws("leak_listener/buttons/configure",{snooze_entity:fields.snooze.entity.value,snooze_event:fields.snooze.event.value,ack_entity:fields.ack.entity.value,ack_event:fields.ack.event.value,minutes:Number(mins.value)});alert("Physical button settings saved.");}catch(_){}}));
+    card.append(this.el("p","For Zigbee devices that only expose native device triggers, create a Home Assistant automation with the button press trigger and the Leak Listener: Control active alarms action. Set operation to snooze or acknowledge. Avoid assigning a button already used for another important action.","muted small"));
+    const link=this.el("a","Open Home Assistant Automations");link.href="/config/automation/dashboard";card.append(link);
+  }
   recent(card,a) {
     const rows=(a.history||[]).slice(0,8);
     card.append(this.el("p","Latest eight events. Open Long-term History for the complete archive and exports.","muted small"));
@@ -249,8 +269,16 @@ class LeakListenerCard extends HTMLElement {
           controls.append(this.button(rule.status==="active"?"Pause":"Resume",()=>{if(rule.status!=="active"||confirm("Pause this rule's phone, text, voice and light delivery? Persistent HA notices still work."))this.ruleAction(rule,rule.status==="active"?"pause":"resume");}));
           if(rule.status==="active"){
             if(snoozed)controls.append(this.button("End snooze",()=>this.ruleAction(rule,"resume")));
-            else {const select=this.el("select");select.setAttribute("aria-label","Rule snooze duration");for(const m of [5,15,30,60,120]){const o=this.el("option",m+" min");o.value=String(m);select.append(o);}select.value="15";controls.append(select,this.button("Snooze rule",()=>{if(confirm("Temporarily snooze this rule for ALL incidents? New incidents may not send this rule’s external alerts. Persistent HA notices remain active."))this.ruleAction(rule,"snooze",{minutes:Number(select.value)});}));}
+            else {
+              const timed=this.el("details"), summary=this.el("summary","Temporarily pause this automation");
+              timed.append(summary,this.el("p","This pauses this automation's external notifications for ALL incidents. It does not change the leak reminder interval or acknowledge an incident.","muted small"));
+              const label=this.el("label","Pause for: "),select=this.el("select");select.setAttribute("aria-label","Temporary pause duration");
+              for(const m of [5,15,30,60,120]){const o=this.el("option",m+" minutes");o.value=String(m);select.append(o);}select.value="15";
+              label.append(select);timed.append(label,this.button("Start timed pause",()=>{if(confirm("Pause this automation for "+select.value+" minutes for ALL incidents? Persistent HA safety notices remain active."))this.ruleAction(rule,"snooze",{minutes:Number(select.value)});}));
+              item.append(timed);
+            }
           }
+          controls.append(this.button("Test automation",async()=>{if(!confirm("Send a clearly labeled TEST through this automation’s saved destinations? This does not simulate a real leak."))return;const lights=rule.channels.includes("lights")&&(targets.lights||[]).length>0&&confirm("Also test the configured lights with a brief flash?");try{const result=await this.ws("leak_listener/rule/test",{rule:rule.id,test_lights:Boolean(lights)});alert("TEST service results (not receipt confirmation):\n"+result.map(r=>(r.accepted?"Accepted: ":"Failed: ")+r.destination).join("\n"));}catch(_){}}));
           controls.append(this.button("Delete",()=>{if(confirm("Delete this rule's custom settings and stop its delivery? You can reinstall defaults later."))this.ruleAction(rule,"delete");}));
           controls.append(this.button("Reset defaults",()=>{if(confirm("Replace this rule's settings with defaults and enable it?"))this.ruleAction(rule,"reinstall");}));
         }
@@ -287,7 +315,7 @@ class LeakListenerCard extends HTMLElement {
     const allActive = Object.entries(active);
     const health = rows.filter(r=>r.health);
     const shown = rows.filter(r=>!this._hidden.has(r.photo_key));
-    const title = {overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Testing & monitoring",history:"Long-term event history",recent:"Recent events",destinations:"Notification destinations",automations:"Alert automation manager",photos:"Sensor location photos"}[view];
+    const title = {overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Testing & monitoring",history:"Long-term event history",recent:"Recent events",destinations:"Notification destinations",buttons:"Physical alarm buttons",automations:"Alert automation manager",photos:"Sensor location photos"}[view];
     card.append(this.el("h2",title));
     if (view === "overview") {
       const summary = allActive.length ? allActive.length + " ACTIVE LEAK INCIDENT(S)" :
@@ -392,6 +420,8 @@ class LeakListenerCard extends HTMLElement {
       card.append(this.el("p","Add a photo of each sensor in its actual location. Click any thumbnail to enlarge. Photos stay in your Home Assistant storage, not GitHub.","muted"));
       const gallery=this.el("div",undefined,"photo-grid");
       for(const r of rows){const item=this.el("div",undefined,"item");item.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));this.photo(r,item,true);gallery.append(item);}card.append(gallery);
+    } else if(view==="buttons"){
+      this.buttons(card,a);
     } else if(view==="destinations"){
       this.destinations(card,a);
     } else if(view==="recent"){
@@ -430,7 +460,7 @@ class LeakListenerPanel extends HTMLElement {
     style.textContent=":host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color)}header{display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:2;padding:12px 16px;background:var(--app-header-background-color,var(--card-background-color));color:var(--app-header-text-color,var(--primary-text-color));box-shadow:0 1px 5px #0002}h1{font-size:20px;margin:0}nav{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;max-width:1600px;margin:auto}button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px 13px;cursor:pointer}button[aria-current=true]{background:var(--primary-color);color:var(--text-primary-color,#fff)}.body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;max-width:1600px;margin:auto;padding:0 16px 24px;align-items:start}a{color:var(--primary-color)}";
     const header=document.createElement("header"),menu=document.createElement("button"),title=document.createElement("h1");
     menu.textContent="☰";menu.setAttribute("aria-label","Toggle sidebar");menu.onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
-    title.textContent="Leak Listener";header.append(menu,title);
+    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/api/brands/integration/leak_listener/icon.png?v=060";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();header.append(menu,brand,title);
     const nav=document.createElement("nav"),body=document.createElement("main");body.className="body";
     this._nav=nav;this._body=body;root.append(style,header,nav,body);this._ready=true;this.show(this._page);
   }
@@ -440,7 +470,7 @@ class LeakListenerPanel extends HTMLElement {
     for(const [id,label] of [["overview","Overview"],["selection","Sensor Selection"],["photos","Sensor Photos"],["automations","Automations"],["settings","Settings & History"],["history","Long-term History"]]){
       const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-current",String(page===id));b.onclick=()=>this.show(id);this._nav.append(b);
     }
-    const views=page==="overview"?["overview","batteries"]:page==="selection"?["selection"]:page==="photos"?["photos"]:page==="automations"?["destinations","automations"]:page==="history"?["history"]:["settings","destinations","recent"];
+    const views=page==="overview"?["overview","batteries"]:page==="selection"?["selection"]:page==="photos"?["photos"]:page==="automations"?["destinations","automations"]:page==="history"?["history"]:["settings","destinations","buttons","recent"];
     this._body.style.gridTemplateColumns=["photos","automations","selection","history"].includes(page)?"minmax(0,1fr)":"";
     for(const view of views){
       const card=document.createElement("leak-listener-card");card.setConfig({view});card.hass=this._hass;this._body.append(card);this._cards.push(card);
