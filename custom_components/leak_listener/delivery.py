@@ -64,7 +64,8 @@ class Delivery:
         incident = n.get("incident_id") or ""
         kind = n.get("kind", "health")
         rule = self.rules.rules.get(n.get("rule_id", kind))
-        enabled = bool(rule and rule["status"] == "active" and time.time() >= rule.get("snooze_until", 0))
+        manual_test = n.get("manual_test") is True
+        enabled = bool(rule and rule["status"] != "deleted" and (manual_test or (rule["status"] == "active" and time.time() >= rule.get("snooze_until", 0))))
         channels = set(rule["channels"]) if enabled else set()
         name = str(n.get("entity_id", "monitoring_engine")).replace(".", "_")
         tag = "leak-listener-" + (incident or name)
@@ -83,6 +84,7 @@ class Delivery:
                 {"action": "LEAK_LISTENER_LIGHTS:" + incident, "title": "Silence lights"},
             ]
         # HA persistent safety record remains active regardless of rule state.
+        destinations = ["Home Assistant persistent notice"]
         jobs = [self.call("persistent_notification", "create", {
             "notification_id": pid, "title": title, "message": message + f"\n\n[Open Leak Listener]({PATH})"})]
         mobile_message = message + ("\n\nExpand this notification to acknowledge, snooze or silence lights." if n.get("critical") and incident else "")
@@ -90,15 +92,19 @@ class Delivery:
             data = {"url": PATH, "clickAction": PATH, "tag": tag, "actions": actions}
             if n.get("critical"):
                 data["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
+            destinations.append("Phone: " + service)
             jobs.append(self.call("notify", service, {"title": title, "message": mobile_message, "data": data}))
         for service in cfg.get("tablet", []) if "tablet" in channels else []:
             if "phone" not in channels or service not in cfg.get("phone", []):
+                destinations.append("Tablet: " + service)
                 jobs.append(self.call("notify", service, {"title": title, "message": mobile_message,
                     "data": {"clickAction": PATH, "url": PATH, "tag": tag, "actions": actions}}))
         for service in cfg.get("text", []) if "text" in channels else []:
+            destinations.append("Text: " + service)
             jobs.append(self.call("notify", service, {"message": message}))
         if "voice" in channels and kind in {"leak", "reminder", "restart", "dry", "test"}:
             for service in cfg.get("voice", []):
+                destinations.append("Alexa: " + service)
                 jobs.append(self.call("notify", service, {"message": message, "data": {"type": "announce"}}))
         if "lights" in channels and cfg.get("flash_enabled") and cfg.get("lights") and kind in {"leak","reminder","restart"} and n.get("flash_allowed"):
             # Check current state again in case acknowledgment arrived after event emission.
@@ -106,8 +112,22 @@ class Delivery:
             active = status.attributes.get("active_incidents", {}) if status else {}
             inc = active.get(n.get("entity_id"), {})
             if inc.get("id") == incident and not inc.get("lights_muted") and not inc.get("acknowledged"):
+                destinations.append("Lights: " + ", ".join(cfg["lights"]))
                 jobs.append(self.call("light", "turn_on", {"entity_id": cfg["lights"], "flash": "short"}))
-        await asyncio.gather(*jobs)
+        if manual_test and n.get("test_lights") and "lights" in channels and cfg.get("flash_enabled") and cfg.get("lights"):
+            destinations.append("Lights: " + ", ".join(cfg["lights"]))
+            jobs.append(self.call("light", "turn_on", {"entity_id": cfg["lights"], "flash": "short"}))
+        results = await asyncio.gather(*jobs)
+        return [{"destination": name, "accepted": ok} for name, ok in zip(destinations, results)]
+
+    async def test_rule(self, rule_id, test_lights=False):
+        rule = self.rules.rules.get(rule_id)
+        if not rule or rule["status"] == "deleted":
+            raise ValueError("Reinstall the rule before testing it")
+        kind = "health" if rule_id == "watchdog" else rule_id
+        return await self.deliver({"kind": kind, "rule_id": rule_id, "entity_id": "rule_test_" + rule_id,
+            "title": "TEST — " + rule["label"], "message": "TEST ONLY: " + rule["description"] + " No actual leak or sensor fault is implied.",
+            "critical": False, "flash_allowed": False, "manual_test": True, "test_lights": test_lights})
 
     async def watchdog(self, now):
         status = self.hass.states.get(STATUS)
