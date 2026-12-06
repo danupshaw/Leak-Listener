@@ -1,4 +1,4 @@
-# Marketplace installation — v0.3.0 development candidate
+# Marketplace installation — v0.4.0 development candidate
 
 The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
 
@@ -24,3 +24,6 @@ This is a development candidate, not yet a stable production release. Native HA 
 
 ## 0.3.0 changes
 Use Automations to manage integration-owned rules. Pause and delete suppress that rule's configured outbound delivery, not sensor monitoring or persistent HA notices. Reinstall restores defaults; settings and photos persist across restarts. Sensor Photos accepts JPEGs produced by browser-side compression; only HA admins can change photos/rules. Authenticated HA users can view sensor photos. Use trusted HA accounts and backups. No images are sent to GitHub by the integration.
+
+## 0.4.0 changes
+The sensor selection is now shared in HA storage, defaulting to all sensors displayed on first upgrade. Browser-specific prior selections are not merged. Admins can alter the shared selection, photos, and rules; all authorized HA clients see the same saved configuration. History migrates retained events into a private local SQLite archive and supports CSV/JSON export. The archive is not subject to HA recorder retention. Acknowledgment stops per-incident reminders; snooze temporarily delays them. Rule-wide snooze affects all matching incidents and has a confirmation warning. Direct Configure link opens the integration entry; choose Configure there to edit destinations.
