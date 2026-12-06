@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio
 import logging
+import time
 from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
 from .rules import RuleBook
@@ -63,7 +64,7 @@ class Delivery:
         incident = n.get("incident_id") or ""
         kind = n.get("kind", "health")
         rule = self.rules.rules.get(n.get("rule_id", kind))
-        enabled = bool(rule and rule["status"] == "active")
+        enabled = bool(rule and rule["status"] == "active" and time.time() >= rule.get("snooze_until", 0))
         channels = set(rule["channels"]) if enabled else set()
         name = str(n.get("entity_id", "monitoring_engine")).replace(".", "_")
         tag = "leak-listener-" + (incident or name)
