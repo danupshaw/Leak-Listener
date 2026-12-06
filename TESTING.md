@@ -30,3 +30,10 @@ Record date, sensor, expected result, actual result and pass/fail. A sent notifi
 
 ## Development tests
 From repository root: `python -m unittest discover -s tests -v`, `python -m compileall -q custom_components tests`, and `node --check config/www/leak-listener.js`. The incident tests isolate the actual Python methods using AST; they do not establish Home Assistant integration compatibility or real notification delivery.
+
+## 0.3.0 acceptance additions
+- Confirm setup/options selectors show actual friendly labels (or readable fallback) and retain correct service IDs.
+- Pause and resume individual rules, delete and reinstall, customize routing and prefix, verify delivery after restart. Persistent HA notices must continue and other rules remain active.
+- Verify rule controls and photo uploads require an administrator; non-admin can view thumbnails. Upload, replace, enlarge and remove photos on phone/tablet; restart and verify persistence. Ensure images do not enter recorder state attributes.
+- Confirm a new or renamed sensor appears, and a renamed registry-backed sensor retains its photo.
+- Verify the new panel asset loads on upgrade and that the last sensor update timestamp and stale warning are understandable.
