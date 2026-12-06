@@ -1,4 +1,4 @@
-# Marketplace installation — v0.6.0 development candidate
+# Marketplace installation — v0.7.0 development candidate
 
 The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
 
@@ -33,3 +33,6 @@ Use Recent Events in Settings & History for the latest eight events and the sepa
 
 ## 0.6.0 changes
 Marketplace refresh is normally automatic every six hours. Use each rule's Test automation control to test configured delivery, including paused rules, without creating a leak. Service acceptance is not receipt confirmation. To assign a physical button, open Settings & History → Physical alarm buttons, select a supported event entity and its press type for each action, choose a snooze duration, then save. If the button only exposes a native HA device trigger, build a native automation using action leak_listener.control_active_alarms and operation snooze or acknowledge. Only current incidents are affected; acknowledgments stop reminders without claiming the sensor is dry. The button is unassigned by default. The approved otter brand image ships in the integration brand folder.
+
+## 0.7.0 changes
+Use Marketplace → Leak Listener → three-dot menu → Update information if a new commit is not shown; then install and restart. Alarm timing is now visible in Automations and Settings & History. Default incident snooze (15 minutes on first upgrade) is separate from reminder interval and physical-button duration. Physical alarm button discovery now includes native MQTT/ZHA/Z-Wave press triggers. Existing HA automations are not inspected for conflicts or modified; this is an additional internal listener. Zigbee2MQTT may need each press type used once before it is discovered. Refresh the list. Test selected gestures during an actual marked wet/dry sensor test. For devices without a supported trigger use the native control_active_alarms action. Do not use retained MQTT action messages. A three-second subscription settling guard reduces immediate replay risk, and no future incidents are suppressed.
