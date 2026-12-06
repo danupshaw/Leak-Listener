@@ -1,10 +1,19 @@
 {
   "domain": "leak_listener",
   "name": "Leak Listener",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "documentation": "https://github.com/danupshaw/Leak-Listener",
-  "dependencies": [],
-  "codeowners": [],
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom"
+  ],
+  "codeowners": [
+    "@danupshaw"
+  ],
   "iot_class": "local_push",
-  "requirements": []
+  "requirements": [],
+  "config_flow": true,
+  "issue_tracker": "https://github.com/danupshaw/Leak-Listener/issues",
+  "integration_type": "service"
 }
