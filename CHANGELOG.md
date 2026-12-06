@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — Marketplace development candidate, 2026-12-05
+- Add hacs.json, config flow, translations and options flow.
+- Bundle sidebar panel and dashboard assets inside the integration; no manual Lovelace resources.
+- Local config-entry notification routing and independent interval watchdog replace the legacy package for GUI installation.
+- Retain v0.1.0 manual installer and YAML for historical reference only.
+- Public distribution blocked pending approval of a separate sanitized public repository; live GUI acceptance testing pending.
+
 ## 0.1.0 — development candidate, 2026-12-05
 - Initial local HA integration, targeted state listeners and 30-second reconciliation.
 - Automatic moisture sensor/battery discovery and independent leak/health incidents.
