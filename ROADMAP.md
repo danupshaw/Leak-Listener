@@ -1,6 +1,6 @@
 # Leak Listener roadmap
 
-## 0.7.0 → 1.0.0
+## 1.0.0 — delivered features
 - [x] Automatic moisture sensor and same-device battery discovery.
 - [x] Incident-specific acknowledgment, snooze, light silence and restart reconciliation.
 - [x] GUI Marketplace install, config flow, bundled panel and notification setup.
@@ -12,7 +12,9 @@
 - [x] Transparent icon corners, clearer alarm timing, compact control spacing, native device-trigger button selection.
 - [ ] Verify Marketplace update path, rule persistence, actual notification delivery, every physical sensor, offline/restart behavior, photo upload/enlargement on phone and tablet.
 - [ ] Select compatible flash lights and verify remote light silence when owner chooses targets.
-- [ ] Resolve acceptance defects and publish verified v1.0.0.
+- [x] Owner accepted the polished interface and authorized promotion to v1.0.0.
+
+Outstanding installation-specific checks above remain open; the version promotion does not certify them as completed.
 
 ## Future (optional)
 - Native HA automation creation/editing bridge for users wanting the standard automation editor; current event-based custom automation extension remains available.

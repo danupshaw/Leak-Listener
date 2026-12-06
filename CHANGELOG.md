@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0 — first major release
+- Owner accepts the polished 0.7.3 build for major release; no functional changes.
+- Update Marketplace manifest and versioned frontend cache path.
+- Preserve existing settings, monitoring, alarm delivery, history, and original artwork. Installation-specific acceptance checks remain recommended.
+
 ## 0.7.3 — dashboard layout polish
 - Stack Recent events directly below Alarm timing in an independent responsive column.
 - Keep alarm timing numeric inputs next to their labels on wide screens, wrapping when necessary.
