@@ -4,13 +4,14 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 
 PATH = "leak-listener"
-STATIC = "/leak_listener_static_050"
+STATIC = "/leak_listener_static_060"
 MARKER = "leak_listener_static_registered"
 
 async def register(hass):
     if not hass.data.get(MARKER):
         await hass.http.async_register_static_paths([
-            StaticPathConfig(STATIC + "/leak-listener.js", str(Path(__file__).parent / "leak-listener.js"), False)
+            StaticPathConfig(STATIC + "/leak-listener.js", str(Path(__file__).parent / "leak-listener.js"), False),
+            StaticPathConfig(STATIC + "/icon.png", str(Path(__file__).parent / "brand" / "icon.png"), False)
         ])
         hass.data[MARKER] = True
     await panel_custom.async_register_panel(
