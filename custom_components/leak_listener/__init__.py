@@ -19,6 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .delivery import Delivery
 from . import panel, control
 from .photos import Photos
+from .history import History
 
 DOMAIN = "leak_listener"
 STATUS = "sensor.leak_listener_status"
@@ -94,6 +95,8 @@ class Monitor:
         self.start_task = None
         self.delivery = None
         self.photos = None
+        self.archive = History(hass.config.path(".storage", "leak_listener_history.sqlite3"))
+        self.archive_ready = False
 
     async def load(self):
         stored = await self.store.async_load()
@@ -101,13 +104,21 @@ class Monitor:
             self.data.update(stored)
         self.startup_recheck = set(self.data["incidents"])
         self.config.update(self.data.get("settings", {}))
+        self.data.setdefault("hidden_sensors", [])
+        try:
+            await self.hass.async_add_executor_job(self.archive.initialize)
+            await self.hass.async_add_executor_job(self.archive.append, self.data["history"])
+            self.archive_ready = True
+        except Exception:
+            _LOGGER.exception("Leak Listener archive initialization failed; retaining recent events")
 
     def register(self):
         entity_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id})
         incident_schema = vol.Schema({vol.Required("entity_id"): cv.entity_id,
                                       vol.Required("incident_id"): cv.string})
-        for action in ("acknowledge", "silence_lights", "snooze", "retire_incident"):
+        for action in ("acknowledge", "silence_lights", "retire_incident", "resume_incident"):
             self.hass.services.async_register(DOMAIN, action, self.command, schema=incident_schema)
+        self.hass.services.async_register(DOMAIN, "snooze", self.command, schema=incident_schema.extend({vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440))}))
         self.hass.services.async_register(DOMAIN, "start_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "cancel_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "test_notification", self.command, schema=vol.Schema({}))
@@ -144,7 +155,7 @@ class Monitor:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
         for service in ("acknowledge", "silence_lights", "snooze", "retire_incident",
-                        "start_test", "cancel_test", "test_notification", "configure"):
+                        "start_test", "cancel_test", "test_notification", "configure", "resume_incident"):
             self.hass.services.async_remove(DOMAIN, service)
         self.hass.states.async_remove(STATUS)
 
@@ -250,9 +261,18 @@ class Monitor:
     def log(self, kind, row, now, detail=""):
         self.data["history"].insert(0, {"kind": kind, "name": row["name"], "area": row["area"],
                                         "entity_id": row["entity_id"], "timestamp": now, "detail": detail})
-        del self.data["history"][100:]
+        # Keep events until successfully archived by save().
 
     async def save(self):
+        try:
+            if not self.archive_ready:
+                await self.hass.async_add_executor_job(self.archive.initialize)
+                self.archive_ready = True
+            await self.hass.async_add_executor_job(self.archive.append, self.data["history"])
+            del self.data["history"][100:]
+        except Exception:
+            self.archive_ready = False
+            _LOGGER.exception("Leak Listener archive write failed; retaining unarchived events")
         try:
             await self.store.async_save(self.data)
         except Exception:
@@ -295,6 +315,7 @@ class Monitor:
                 inc["missing"] = True
                 row = old_rows.get(eid, {"entity_id": eid, "name": inc["name"], "area": inc["area"]})
                 events.append(self.event("removed", row, now, inc, "Previously wet sensor removed or disabled; verify the leak manually."))
+                self.log("removed", row, now, "Wet sensor removed or disabled; verify manually")
                 changed = True
         for eid in set(health) - set(rows):
             del health[eid]
@@ -308,7 +329,8 @@ class Monitor:
             if eid in rows:
                 changed = self.process_incident(eid, rows[eid], state, observed_at, events) or changed
         for eid, row in rows.items():
-            changed = self.process_incident(eid, row, row["state"], now, events, restarting) or changed
+            state = row["state"]
+            changed = self.process_incident(eid, row, state, now, events, restarting) or changed
 
             issue = []
             if row["low_flag"] or any(b["value"] is not None and b["value"] < self.config["battery_threshold"] for b in row["batteries"]):
@@ -338,6 +360,7 @@ class Monitor:
             elif previous:
                 if previous["last_alert"]:
                     events.append(self.event("health_clear", row, now, detail="Monitoring issue no longer reported."))
+                    self.log("health_clear", row, now, "Monitoring issue no longer reported")
                 del health[eid]
                 changed = True
         if changed:
@@ -378,8 +401,8 @@ class Monitor:
                 if inc.pop("missing", False):
                     changed = True
                 restart_due = eid in self.startup_recheck or restarting
-                if not inc["acknowledged"] and (restart_due or (now >= inc.get("snooze_until", 0)
-                        and now-inc["last_alert"] >= self.config["reminder_minutes"]*60)):
+                if not inc["acknowledged"] and now >= inc.get("snooze_until", 0) and (restart_due or
+                        now-inc["last_alert"] >= self.config["reminder_minutes"]*60):
                     kind = "restart" if restart_due else "reminder"
                     events.append(self.event(kind, row, now, inc))
                     self.log(kind, row, now)
@@ -420,7 +443,10 @@ class Monitor:
         self.hass.states.async_set(STATUS, str(len(active)), deepcopy({
             "friendly_name": "Leak Listener", "icon": "mdi:water-alert",
             "sensors": rows, "active_incidents": active,
-            "history": self.data["history"], "battery_threshold": self.config["battery_threshold"],
+            "history": self.data["history"][:100], "archive_ready": self.archive_ready,
+            "hidden_sensors": self.data.get("hidden_sensors", []),
+            "entry_id": self.delivery.entry.entry_id if self.delivery else None,
+            "battery_threshold": self.config["battery_threshold"],
             "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
             "stale_hours": self.config["stale_hours"],
             "rules": self.delivery.rules.snapshot() if self.delivery else [],
@@ -446,7 +472,7 @@ class Monitor:
                 self.hass.bus.async_fire(EVENT, self.event("test", row, now, detail="No actual water leak is implied."))
                 return
             row = self.rows.get(eid)
-            if action in {"acknowledge", "silence_lights", "snooze", "retire_incident"}:
+            if action in {"acknowledge", "silence_lights", "snooze", "retire_incident", "resume_incident"}:
                 inc = self.data["incidents"].get(eid)
                 if not inc or inc["id"] != call.data["incident_id"]:
                     raise HomeAssistantError("Incident is no longer current")
@@ -462,10 +488,14 @@ class Monitor:
                     inc["lights_muted"] = True
                 elif action == "silence_lights":
                     inc["lights_muted"] = True
-                else:
-                    inc["snooze_until"] = now + self.config["reminder_minutes"]*60
+                elif action == "resume_incident":
+                    inc["snooze_until"] = 0
                     inc["acknowledged"] = False
-                self.log(action, row, now)
+                    inc["last_alert"] = now
+                else:
+                    inc["snooze_until"] = now + call.data.get("minutes", self.config["reminder_minutes"])*60
+                    inc["acknowledged"] = False
+                self.log(action, row, now, f"Until {inc['snooze_until']}" if action == "snooze" else "")
             elif action == "start_test":
                 if not row or row["state"] != "off" or eid in self.data["incidents"] or eid in self.data["pending"]:
                     raise HomeAssistantError("Start a physical test only with a dry monitored sensor")
