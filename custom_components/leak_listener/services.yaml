@@ -123,3 +123,24 @@ configure:
           min: 0
           max: 720
           unit_of_measurement: h
+
+control_active_alarms:
+  name: Control active alarms
+  description: Snooze or acknowledge only the currently active leak incidents. Does not clear wet sensors or affect future leaks.
+  fields:
+    operation:
+      required: true
+      selector:
+        select:
+          options:
+            - label: Snooze current alarms
+              value: snooze
+            - label: Acknowledge current alarms
+              value: acknowledge
+    minutes:
+      description: Optional snooze duration; otherwise use the physical button setting.
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
