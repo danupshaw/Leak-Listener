@@ -6,7 +6,7 @@
 
 A water-leak monitoring dashboard and automation for Home Assistant that automatically adapts to changes in the sensor inventory.
 
-**Current status: v0.7.2 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
+**Current status: v0.7.3 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
 
 ## Features
 
@@ -19,7 +19,7 @@ A water-leak monitoring dashboard and automation for Home Assistant that automat
 - Local history, configurable thresholds and independent native monitoring watchdog.
 - GUI notification setup: critical iPhone push, backup text, persistent notification, Alexa and tablet; optional flash disabled pending target selection.
 
-## New in 0.7.2
+## New in 0.7.3
 
 Restore all three approved otter designs as full-color 724 × 724 RGBA PNGs with transparent corners. The integration icon and repository icon use identical original-quality bytes. Preserve these assets at full resolution; do not quantize, downsample, or replace with thumbnails.
 

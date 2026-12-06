@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3 — dashboard layout polish
+- Stack Recent events directly below Alarm timing in an independent responsive column.
+- Keep alarm timing numeric inputs next to their labels on wide screens, wrapping when necessary.
+- Invalidate the bundled panel cache; preserve original artwork and all alarm behavior.
+
 ## 0.7.2 — original-quality artwork restoration
 - Replace reduced-resolution/quantized artwork with all three approved 724 × 724 full-color RGBA PNGs.
 - Verify exact source Git blob hashes before publication; use identical blue icon bytes for repository and bundled integration branding.
