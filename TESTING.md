@@ -44,3 +44,9 @@ From repository root: `python -m unittest discover -s tests -v`, `python -m comp
 - Wet test: acknowledge from Overview/Automations/mobile action, verify repeat alerts stop while wet incident remains visible; select a snooze duration, confirm expiry, resume manually, verify other incident unaffected. Test rule snooze, expiry, and restart persistence independently. A globally snoozed new-leak rule can suppress outbound notifications for new incidents; persistent HA notices remain active.
 - Change sensor display selection on one admin client and observe another user/device update; verify newly added sensors appear, hidden sensors still monitor, and preferences persist after restart.
 - Verify archive migration from prior retained history, new event storage across restart, filtering, load more, CSV and JSON download, and correct counts. Verify archive failure leaves recent events visible. History uses local SQLite and retains events until manually managed; include HA configuration backup. Old events discarded before upgrade cannot be restored by migration.
+
+## 0.5.0 acceptance additions
+- Compare the notification-destinations card on Automations and Settings against the design: four icon rows, configured target names, one full-width Configure link, no stray heading lines. Check after changing options.
+- Verify each rule icon color; Recent Events displays at most eight records and Long-term History opens the full archive/export separately.
+- Expand a real marked test incident on iOS and Android; verify acknowledge, snooze and silence lights are available, and tapping the notification body opens Leak Listener. Acknowledgment must stop repeats only for that incident. Ordinary notification dismissal is not acknowledgment.
+- Confirm Marketplace's own update entity becomes on after the repository refresh and the update appears under Settings > Updates; do not add a duplicate update entity.
