@@ -17,7 +17,8 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError
 from .delivery import Delivery
-from . import panel
+from . import panel, control
+from .photos import Photos
 
 DOMAIN = "leak_listener"
 STATUS = "sensor.leak_listener_status"
@@ -51,7 +52,12 @@ async def async_setup_entry(hass, entry):
         raise HomeAssistantError("Remove the legacy Leak Listener YAML package and restart before GUI setup.")
     monitor = Monitor(hass, DEFAULT_CONFIG)
     delivery = Delivery(hass, entry)
+    monitor.delivery = delivery
+    monitor.photos = Photos(hass)
     await monitor.load()
+    await delivery.rules.load()
+    await monitor.photos.load()
+    control.register(hass)
     await panel.register(hass)
     hass.data[DOMAIN] = monitor
     entry.runtime_data = (monitor, delivery)
@@ -86,6 +92,8 @@ class Monitor:
         self.startup_recheck = set()
         self.unsubs = []
         self.start_task = None
+        self.delivery = None
+        self.photos = None
 
     async def load(self):
         stored = await self.store.async_load()
@@ -212,6 +220,7 @@ class Monitor:
                 battery.append({"entity_id": bid, "value": value})
             result[eid] = {
                 "entity_id": eid, "name": name, "area": area.name if area else "Unassigned",
+                "photo_key": getattr(entry, "id", None) or eid,
                 "state": state.state if state else "unavailable",
                 "batteries": battery, "low_flag": any(hass.states.is_state(i, "on") for i in low_flags),
                 "last_reported": max(reports, default=None), "watch": watch,
@@ -312,7 +321,7 @@ class Monitor:
                 issue.append("sensor unavailable")
             stale = self.config["stale_hours"]*3600
             if stale and now-self.started > stale and (row["last_reported"] is None or now-row["last_reported"] > stale):
-                issue.append("no valid device telemetry within threshold")
+                issue.append("no recent sensor updates")
             previous = health.get(eid)
             if issue:
                 signature = ", ".join(issue)
@@ -405,6 +414,7 @@ class Monitor:
             item["health"] = self.data["health"].get(eid, {}).get("issue", "")
             item["last_test"] = self.data["tests"].get(eid)
             item["test_pending"] = self.data["pending"].get(eid)
+            item["photo_version"] = self.photos.version(row["photo_key"]) if self.photos else None
             rows.append(item)
         active = self.data["incidents"]
         self.hass.states.async_set(STATUS, str(len(active)), deepcopy({
@@ -413,6 +423,8 @@ class Monitor:
             "history": self.data["history"], "battery_threshold": self.config["battery_threshold"],
             "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
             "stale_hours": self.config["stale_hours"],
+            "rules": self.delivery.rules.snapshot() if self.delivery else [],
+            "notification_targets": self.delivery.targets() if self.delivery else {},
         }))
 
     async def command(self, call):
