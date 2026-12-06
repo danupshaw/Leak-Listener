@@ -1,11 +1,12 @@
 # Leak Listener roadmap
 
-## 0.3.0 → 1.0.0
+## 0.4.0 → 1.0.0
 - [x] Automatic moisture sensor and same-device battery discovery.
 - [x] Incident-specific acknowledgment, snooze, light silence and restart reconciliation.
 - [x] GUI Marketplace install, config flow, bundled panel and notification setup.
 - [x] Sensor health monitoring, physical tests and history.
 - [x] Friendly notification names, editable internal notification rules and sensor location photo gallery.
+- [x] Photo viewer refinements, responsive automation layout, timed snooze, shared display preferences, long-term event archive and CSV/JSON export.
 - [ ] Verify Marketplace update path, rule persistence, actual notification delivery, every physical sensor, offline/restart behavior, photo upload/enlargement on phone and tablet.
 - [ ] Select compatible flash lights and verify remote light silence when owner chooses targets.
 - [ ] Resolve acceptance defects and publish verified v1.0.0.
@@ -15,5 +16,5 @@
 - Optional smart water shutoff valve with plumbing/roof classification, confirmation, manual override and valve position verification.
 - Conditional Cottage Dash warning indicator (deferred).
 - External monitoring for HA/power/internet outage, independent leak alarms.
-- Household-wide display preferences, custom sensor location notes and optional multiple photos.
-- Longer incident history/export, adaptive per-device reporting intervals, optional escalation and repeat settings per rule.
+- Custom sensor location notes and optional multiple photos.
+- Adaptive per-device reporting intervals, optional escalation and repeat settings per rule; archive backup/restore and optional retention settings.
