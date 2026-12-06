@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — development candidate
+- Friendly notification labels use HA device/entity names where available, with readable fallback labels.
+- Automation manager with per-rule routing, message prefix, pause/resume, delete/reinstall and reset; persistent safety notices remain active.
+- Sensor photo gallery, thumbnail enlargement, replace/delete, authenticated local storage and bounded JPEG uploads.
+- Rename telemetry to sensor updates and show latest reported time. Sensor reports are not guaranteed radio heartbeats.
+- Tests for rules and image input; live acceptance pending.
+
 ## 0.2.0 — Marketplace development candidate, 2026-12-05
 - Add hacs.json, config flow, translations and options flow.
 - Bundle sidebar panel and dashboard assets inside the integration; no manual Lovelace resources.
