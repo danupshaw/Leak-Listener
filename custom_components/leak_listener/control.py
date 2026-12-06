@@ -113,10 +113,57 @@ async def history_page(hass, connection, msg):
         return
     connection.send_result(msg["id"], result)
 
+@websocket_api.websocket_command({vol.Required("type"): "leak_listener/rule/test",
+    vol.Required("rule"): str, vol.Optional("test_lights", default=False): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def rule_test(hass, connection, msg):
+    monitor = monitor_or_error(hass, connection, msg)
+    if not monitor:
+        return
+    try:
+        result = await monitor.delivery.test_rule(msg["rule"], msg["test_lights"])
+        async with monitor.lock:
+            monitor.log("rule_test", {"entity_id": "rule_test_" + msg["rule"], "name": monitor.delivery.rules.rules[msg["rule"]]["label"], "area": "Home"}, __import__("time").time(), f"{sum(r['accepted'] for r in result)}/{len(result)} service calls accepted; receipt not verified")
+            await monitor.save()
+            monitor.publish()
+        connection.send_result(msg["id"], result)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_test", str(err))
+
+@websocket_api.websocket_command({vol.Required("type"): "leak_listener/buttons/configure",
+    vol.Required("snooze_entity"): str, vol.Required("snooze_event"): str,
+    vol.Required("ack_entity"): str, vol.Required("ack_event"): str,
+    vol.Required("minutes"): vol.All(int, vol.Range(min=1,max=1440))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def buttons_configure(hass, connection, msg):
+    monitor = monitor_or_error(hass, connection, msg)
+    if not monitor:
+        return
+    cfg = {k: msg[k] for k in ("snooze_entity","snooze_event","ack_entity","ack_event","minutes")}
+    for role in ("snooze","ack"):
+        eid, event_type = cfg[role+"_entity"], cfg[role+"_event"]
+        if not eid and not event_type:
+            continue
+        state = hass.states.get(eid)
+        if not eid.startswith("event.") or not state or event_type not in state.attributes.get("event_types", []):
+            connection.send_error(msg["id"], "invalid_button", "Choose an existing event entity and supported press type")
+            return
+    if cfg["snooze_entity"] and (cfg["snooze_entity"],cfg["snooze_event"]) == (cfg["ack_entity"],cfg["ack_event"]):
+        connection.send_error(msg["id"], "duplicate_button", "Choose distinct presses for snooze and acknowledge")
+        return
+    async with monitor.lock:
+        monitor.data["button_controls"] = cfg
+        monitor.bind_buttons()
+        await monitor.save()
+        monitor.publish()
+    connection.send_result(msg["id"])
+
 @callback
 def register(hass):
     if hass.data.get("leak_listener_control_registered"):
         return
-    for handler in (rule_change, photo_get, photo_change, selection_change, history_page):
+    for handler in (rule_change, photo_get, photo_change, selection_change, history_page, rule_test, buttons_configure):
         websocket_api.async_register_command(hass, handler)
     hass.data["leak_listener_control_registered"] = True
