@@ -1,4 +1,4 @@
-# Marketplace installation — v0.4.0 development candidate
+# Marketplace installation — v0.5.0 development candidate
 
 The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
 
@@ -27,3 +27,6 @@ Use Automations to manage integration-owned rules. Pause and delete suppress tha
 
 ## 0.4.0 changes
 The sensor selection is now shared in HA storage, defaulting to all sensors displayed on first upgrade. Browser-specific prior selections are not merged. Admins can alter the shared selection, photos, and rules; all authorized HA clients see the same saved configuration. History migrates retained events into a private local SQLite archive and supports CSV/JSON export. The archive is not subject to HA recorder retention. Acknowledgment stops per-incident reminders; snooze temporarily delays them. Rule-wide snooze affects all matching incidents and has a confirmation warning. Direct Configure link opens the integration entry; choose Configure there to edit destinations.
+
+## 0.5.0 changes
+Use Recent Events in Settings & History for the latest eight events and the separate Long-term History tab for the complete archive. Notification destinations display actual configured target names and link to integration options. Expand an active leak notification to acknowledge, snooze for the configured reminder interval, or silence lights. Ordinary notification dismissal is not acknowledgment. Marketplace creates and refreshes the update entity; check Marketplace and Settings > Updates after refresh.
