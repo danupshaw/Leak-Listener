@@ -1,6 +1,6 @@
 # Leak Listener roadmap
 
-## 0.6.0 → 1.0.0
+## 0.7.0 → 1.0.0
 - [x] Automatic moisture sensor and same-device battery discovery.
 - [x] Incident-specific acknowledgment, snooze, light silence and restart reconciliation.
 - [x] GUI Marketplace install, config flow, bundled panel and notification setup.
@@ -9,6 +9,7 @@
 - [x] Photo viewer refinements, responsive automation layout, timed snooze, shared display preferences, long-term event archive and CSV/JSON export.
 - [x] Colored rule icons, notification-destinations card, separate recent and long-term history, clearer mobile actions.
 - [x] Official otter branding, individual rule delivery tests, clearer timed pause, optional physical alarm button support.
+- [x] Transparent icon corners, clearer alarm timing, compact control spacing, native device-trigger button selection.
 - [ ] Verify Marketplace update path, rule persistence, actual notification delivery, every physical sensor, offline/restart behavior, photo upload/enlargement on phone and tablet.
 - [ ] Select compatible flash lights and verify remote light silence when owner chooses targets.
 - [ ] Resolve acceptance defects and publish verified v1.0.0.
