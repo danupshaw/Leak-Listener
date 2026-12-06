@@ -2,7 +2,7 @@
 
 A water-leak monitoring dashboard and automation for Home Assistant that automatically adapts to changes in the sensor inventory.
 
-**Current status: v0.1.0 development candidate — not installed, validated or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
+**Current status: v0.2.0 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
 
 ## Features
 
@@ -13,11 +13,11 @@ A water-leak monitoring dashboard and automation for Home Assistant that automat
 - Restart reconciliation; low battery, offline, missing battery, stale telemetry and removed coverage warnings.
 - Physical sensor tests with stored pass times, plus a clearly marked notification test.
 - Local history, configurable thresholds and independent native monitoring watchdog.
-- Private household delivery package: critical iPhone push, backup text, persistent notification, Alexa and Salon tablet; optional flash disabled pending target selection.
+- GUI notification setup: critical iPhone push, backup text, persistent notification, Alexa and tablet; optional flash disabled pending target selection.
 
 ## Start here
 
-For the existing household dashboard, use the [single-file installer](install-leak-listener.py) in Advanced SSH & Web Terminal. Read [INSTALL.md](INSTALL.md) for exact paths, configuration and rollback. Complete [TESTING.md](TESTING.md) before relying on the monitor. See [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
+Preferred path: [Marketplace GUI installation](MARKETPLACE.md). The private master repository requires a separately approved clean public publication before Marketplace can install it. The legacy v0.1.0 [single-file installer](install-leak-listener.py) and [INSTALL.md](INSTALL.md) are retained for reference; do not mix the legacy and GUI installations. Complete [TESTING.md](TESTING.md) before relying on the monitor. See [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository layout
 
