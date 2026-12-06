@@ -1,5 +1,6 @@
 """Persist editable notification rules, independent from leak monitoring."""
 from copy import deepcopy
+import time
 from homeassistant.helpers.storage import Store
 
 CHANNELS = ("phone", "tablet", "text", "voice", "lights")
@@ -17,9 +18,9 @@ DEFAULT_RULES = {
 }
 
 def default_rule(key):
-    return {**deepcopy(DEFAULT_RULES[key]), "status": "active", "prefix": ""}
+    return {**deepcopy(DEFAULT_RULES[key]), "status": "active", "prefix": "", "snooze_until": 0}
 
-def apply_rule_change(rules, key, operation, channels=None, prefix=None):
+def apply_rule_change(rules, key, operation, channels=None, prefix=None, minutes=None):
     if key not in DEFAULT_RULES:
         raise ValueError("Unknown rule")
     current = rules[key]
@@ -27,13 +28,19 @@ def apply_rule_change(rules, key, operation, channels=None, prefix=None):
         rules[key] = {**default_rule(key), "status": "deleted", "channels": []}
     elif operation == "reinstall":
         rules[key] = default_rule(key)
-    elif operation in {"pause", "resume", "customize"}:
+    elif operation in {"pause", "resume", "customize", "snooze"}:
         if current["status"] == "deleted":
             raise ValueError("Reinstall the deleted rule first")
         if operation == "pause":
             current["status"] = "paused"
+            current["snooze_until"] = 0
         elif operation == "resume":
             current["status"] = "active"
+            current["snooze_until"] = 0
+        elif operation == "snooze":
+            if current["status"] != "active" or not minutes or not 1 <= minutes <= 1440:
+                raise ValueError("Snooze requires an active rule and 1–1440 minutes")
+            current["snooze_until"] = time.time() + minutes*60
         else:
             allowed = DEFAULT_RULES[key]["channels"]
             if channels is not None:
@@ -62,12 +69,14 @@ class RuleBook:
                         self.rules[key]["status"] = status
                     if isinstance(value.get("channels"), list):
                         self.rules[key]["channels"] = [c for c in value["channels"] if c in DEFAULT_RULES[key]["channels"]]
+                    if isinstance(value.get("snooze_until"), (int,float)):
+                        self.rules[key]["snooze_until"] = value["snooze_until"]
                     if isinstance(value.get("prefix"), str):
                         self.rules[key]["prefix"] = value["prefix"][:120]
 
     async def change(self, key, operation, channels=None, prefix=None):
         candidate = deepcopy(self.rules)
-        apply_rule_change(candidate, key, operation, channels, prefix)
+        apply_rule_change(candidate, key, operation, channels, prefix, minutes)
         await self.store.async_save(candidate)
         self.rules = candidate
 
