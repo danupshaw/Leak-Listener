@@ -1,19 +1,27 @@
 # Leak Listener
 
+<img src="assets/icon.png" alt="Leak Listener otter mascot" width="128" />
+
+[Outline icon](assets/icon-outline.webp) · [Retro icon](assets/icon-retro.webp)
+
 A water-leak monitoring dashboard and automation for Home Assistant that automatically adapts to changes in the sensor inventory.
 
-**Current status: v0.5.0 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
+**Current status: v0.6.0 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
 
 ## Features
 
 - Automatically discovers enabled moisture-class binary sensors and their same-device battery sensors.
 - Responsive dashboard with overview, sensor selection, sensor photos, automation manager, and settings/history.
-- Display selection is stored on the browser; it never disables protection. Newly added sensors appear by default.
+- Display selection is shared across HA users and devices; it never disables protection. Newly added sensors appear by default.
 - Per-incident reminders, acknowledgment, snooze, and independent light silence; dry notification and duration.
 - Restart reconciliation; low battery, offline, missing battery, stale telemetry and removed coverage warnings.
 - Physical sensor tests with stored pass times, plus a clearly marked notification test.
 - Local history, configurable thresholds and independent native monitoring watchdog.
 - GUI notification setup: critical iPhone push, backup text, persistent notification, Alexa and tablet; optional flash disabled pending target selection.
+
+## New in 0.6.0
+
+Official blue otter integration icon and dashboard header; outline and retro artwork retained. Each automation has a labeled timed-pause control and an individual delivery test with service-level results. Physical alarm buttons in Settings & History can bind a supported event entity and press type to snooze or acknowledge existing incidents. For Zigbee devices using native HA device triggers, use the `leak_listener.control_active_alarms` action. No physical button is assigned by default. The native Marketplace checks its catalog every six hours; no duplicate update entity is needed.
 
 ## New in 0.5.0
 
