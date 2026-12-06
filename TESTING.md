@@ -37,3 +37,10 @@ From repository root: `python -m unittest discover -s tests -v`, `python -m comp
 - Verify rule controls and photo uploads require an administrator; non-admin can view thumbnails. Upload, replace, enlarge and remove photos on phone/tablet; restart and verify persistence. Ensure images do not enter recorder state attributes.
 - Confirm a new or renamed sensor appears, and a renamed registry-backed sensor retains its photo.
 - Verify the new panel asset loads on upgrade and that the last sensor update timestamp and stale warning are understandable.
+
+## 0.4.0 acceptance additions
+- Photos: compact thumbnails, X remains visible, outside click and Escape dismiss the image on both Overview and Sensor Photos; test on iPhone/tablet/desktop.
+- Automations: multi-column grid on desktop, single column on narrow screens, icons and larger headings. Confirm integration link opens the correct entry and Configure opens the destinations form.
+- Wet test: acknowledge from Overview/Automations/mobile action, verify repeat alerts stop while wet incident remains visible; select a snooze duration, confirm expiry, resume manually, verify other incident unaffected. Test rule snooze, expiry, and restart persistence independently. A globally snoozed new-leak rule can suppress outbound notifications for new incidents; persistent HA notices remain active.
+- Change sensor display selection on one admin client and observe another user/device update; verify newly added sensors appear, hidden sensors still monitor, and preferences persist after restart.
+- Verify archive migration from prior retained history, new event storage across restart, filtering, load more, CSV and JSON download, and correct counts. Verify archive failure leaves recent events visible. History uses local SQLite and retains events until manually managed; include HA configuration backup. Old events discarded before upgrade cannot be restored by migration.
