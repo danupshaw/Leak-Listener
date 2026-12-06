@@ -28,7 +28,27 @@ silence_lights:
         text:
 snooze:
   name: Snooze incident
-  description: Delay incident reminders for the configured reminder interval.
+  description: Delay incident reminders for a selected interval, or use the configured default.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    incident_id:
+      required: true
+      selector:
+        text:
+    minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+resume_incident:
+  name: Resume incident reminders
+  description: Cancel snooze or acknowledgment and re-enable reminders for this incident.
   fields:
     entity_id:
       required: true
