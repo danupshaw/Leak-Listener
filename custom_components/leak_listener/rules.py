@@ -74,11 +74,11 @@ class RuleBook:
                     if isinstance(value.get("prefix"), str):
                         self.rules[key]["prefix"] = value["prefix"][:120]
 
-    async def change(self, key, operation, channels=None, prefix=None):
+    async def change(self, key, operation, channels=None, prefix=None, minutes=None):
         candidate = deepcopy(self.rules)
         apply_rule_change(candidate, key, operation, channels, prefix, minutes)
         await self.store.async_save(candidate)
         self.rules = candidate
 
     def snapshot(self):
-        return [{**deepcopy(value), "id": key, "available_channels": DEFAULT_RULES[key]["channels"]} for key, value in self.rules.items()]
+        return [{**deepcopy(value), "id": key, "available_channels": DEFAULT_RULES[key]["channels"], "snoozed": value.get("snooze_until", 0) > time.time()} for key, value in self.rules.items()]
