@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 — icon correction
+- Remove the remaining pale outer-edge pixels using an edge-connected transparency mask; preserve the original mascot and interior highlights.
+- Update both official icon copies and versioned dashboard asset URL.
+- No changes to monitoring, notification or button logic.
+
 ## 0.7.0 — development candidate
 - Transparent corners on the existing official blue otter icon; preserve mascot and interior highlights.
 - Smaller input padding and explicit gaps for timed rule pauses and button selection.
