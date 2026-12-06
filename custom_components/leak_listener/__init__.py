@@ -374,6 +374,9 @@ class Monitor:
         pending = self.data["pending"]
         changed = False
         inc = incidents.get(eid)
+        if inc and inc.get("snooze_until", 0) and now >= inc["snooze_until"]:
+            inc["snooze_until"] = 0
+            changed = True
         test = pending.get(eid)
         if test and now > test["expires"]:
             self.log("test_expired", row, now, "Physical wet/dry test was not completed.")
