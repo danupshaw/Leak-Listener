@@ -1,4 +1,4 @@
-# Marketplace installation — v0.2.0 development candidate
+# Marketplace installation — v0.3.0 development candidate
 
 The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
 
@@ -21,3 +21,6 @@ If the only previous step was pasting dashboard YAML, no cleanup is necessary. I
 ## Validation and known limits
 
 This is a development candidate, not yet a stable production release. Native HA persistent notifications and the integration event-based delivery replace the legacy YAML delivery and watchdog automations. The integration exposes the leak_listener_alert event for additional user automations; its watchdog cannot report a full Home Assistant outage or disabled integration. No water valve or Cottage Dash changes. Mobile and Alexa delivery require corresponding integrations to be working; text delivery must be tested. Notification choices are stored in the local HA config entry, not in published code. Dashboard selection remains per browser. The standalone panel uses the existing battery-state-card if registered, otherwise falls back to a native-style battery list. Verify its rendering and settings on real clients. 
+
+## 0.3.0 changes
+Use Automations to manage integration-owned rules. Pause and delete suppress that rule's configured outbound delivery, not sensor monitoring or persistent HA notices. Reinstall restores defaults; settings and photos persist across restarts. Sensor Photos accepts JPEGs produced by browser-side compression; only HA admins can change photos/rules. Authenticated HA users can view sensor photos. Use trusted HA accounts and backups. No images are sent to GitHub by the integration.
