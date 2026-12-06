@@ -1,20 +1,19 @@
 # Leak Listener roadmap
 
-## Development → 1.0.0
-- [x] Automatically discover enabled moisture-class binary sensors and their same-device battery entities.
-- [x] Dynamic overview, display selection, battery panel, settings, history.
-- [x] Incident-specific acknowledgment, snooze, and light silence; independent incidents.
-- [x] Health notifications, restart reconciliation, physical wet/dry test records and monitoring-engine watchdog.
-- [x] Household notification automation: iPhone, backup text, HA persistent alerts, Alexa, Salon tablet.
-- [ ] Verify on HA Core 2026.12: configuration validation, restart, discovery, battery rows, dashboard rendering, all notification transports and physical tests.
-- [ ] Verify unit tests and CI; correct any defects found in live acceptance testing.
-- [ ] Publish first tested stable release as v1.0.0.
+## 0.3.0 → 1.0.0
+- [x] Automatic moisture sensor and same-device battery discovery.
+- [x] Incident-specific acknowledgment, snooze, light silence and restart reconciliation.
+- [x] GUI Marketplace install, config flow, bundled panel and notification setup.
+- [x] Sensor health monitoring, physical tests and history.
+- [x] Friendly notification names, editable internal notification rules and sensor location photo gallery.
+- [ ] Verify Marketplace update path, rule persistence, actual notification delivery, every physical sensor, offline/restart behavior, photo upload/enlargement on phone and tablet.
+- [ ] Select compatible flash lights and verify remote light silence when owner chooses targets.
+- [ ] Resolve acceptance defects and publish verified v1.0.0.
 
-## Post-1.0
-- Select compatible light targets, verify bounded flash behavior and remote silence; keep off until explicitly configured.
-- Optional smart water shutoff valve. Classify plumbing versus roof/condensation sensors, use confirmation/interlocks, manual override, valve position verification and independent testing. Do not automatically close for roof sensors.
-- Cottage Dash conditional warning link (deferred by owner).
-- Optional household-wide display selection instead of per-browser preference.
-- Config-flow/HACS packaging and generic notification setup wizard; keep household configuration in a private local package.
-- External monitoring for HA power/internet failure; on-device alarms and redundant battery-powered audible leak sensors.
-- Longer archival/export of incident and physical test history; user-selectable reminder escalation.
+## Future (optional)
+- Native HA automation creation/editing bridge for users wanting the standard automation editor; current event-based custom automation extension remains available.
+- Optional smart water shutoff valve with plumbing/roof classification, confirmation, manual override and valve position verification.
+- Conditional Cottage Dash warning indicator (deferred).
+- External monitoring for HA/power/internet outage, independent leak alarms.
+- Household-wide display preferences, custom sensor location notes and optional multiple photos.
+- Longer incident history/export, adaptive per-device reporting intervals, optional escalation and repeat settings per rule.
