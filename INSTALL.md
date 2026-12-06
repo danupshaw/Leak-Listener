@@ -2,7 +2,19 @@
 
 This repository is private and the package contains household-specific notify service IDs. Development only, **not v1.0.0**. The code has not yet been loaded or acceptance-tested on the live HA instance. Back up existing configuration before changing it; do not disable an existing leak alarm.
 
-## Installation (HA Core 2026.12)
+## Quick install — existing Leak Sensors dashboard
+
+Recommended for the current household installation. Download [install-leak-listener.py](install-leak-listener.py) using GitHub's Download raw file button (the repository is private). Upload that single file to the HA configuration folder using Studio Code Server's file explorer (the folder containing configuration.yaml). Open the already installed **Advanced SSH & Web Terminal** app and run:
+
+```sh
+python3 /config/install-leak-listener.py
+```
+
+If your SSH app maps configuration at /homeassistant rather than /config, use that path instead. The installer bundles the five required files, preserves the existing dashboard, copies only Leak Listener files, saves previous versions in .leak-listener-backups, runs ha core check, registers or updates the single resource using the authenticated Supervisor WebSocket API, and restarts HA Core if successful. It never edits configuration.yaml, installs dependencies, exposes tokens, or writes .storage directly. Add --no-restart if you prefer to restart manually. The resource URL includes a content hash so changes load after a browser refresh.
+
+If configuration checking fails, the installer restores previous files and does not restart. If resource registration fails after configuration validation, the files remain installed and Core is not restarted: report the error and rerun or use the manual resource registration steps below. If the restart command fails, inspect the HA logs before retrying. Installation does not establish production readiness; complete TESTING.md. This script is bundled from the current development files; future changes require regenerating it and downloading a new copy.
+
+## Manual installation (HA Core 2026.12)
 1. Download repository ZIP using GitHub **Code → Download ZIP**. Extract it.
 2. Copy the complete `custom_components/leak_listener/` directory to `/config/custom_components/leak_listener/`. It contains manifest.json, __init__.py and services.yaml.
 3. Copy `config/packages/leak_listener.yaml` to `/config/packages/leak_listener.yaml`. Your live configuration was verified to use `packages: !include_dir_merge_named packages/` under `homeassistant:`. Leave it intact: the supplied file already has the required outer package-name mapping. No configuration.yaml edit is necessary. On a different HA installation using !include_dir_named, remove the outer package-name key and dedent the contents by two spaces instead. Create the packages directory if needed. Do not use the automation editor for the whole package.
