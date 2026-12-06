@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — development candidate
+- Compact photo gallery and image modal with top close button, backdrop click and Escape.
+- Responsive automation cards with larger names and icons; active incident controls on Overview and Automations.
+- Incident acknowledgment, configurable snooze duration, resume, and timed delivery-rule snooze; underlying monitoring and HA persistent safety notices remain active.
+- Direct link to the specific integration entry for delivery destination and light configuration.
+- Shared server-side sensor display preferences; admin changes apply across devices and users.
+- Local SQLite event archive without automatic expiry, recent-history migration, paginated browsing and full CSV/JSON export.
+- Fix per-sensor availability evaluation using the current sensor's state during each scan.
+- Updated automated tests; live acceptance pending.
+
 ## 0.3.0 — development candidate
 - Friendly notification labels use HA device/entity names where available, with readable fallback labels.
 - Automation manager with per-rule routing, message prefix, pause/resume, delete/reinstall and reset; persistent safety notices remain active.
