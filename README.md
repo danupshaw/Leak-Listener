@@ -6,7 +6,7 @@
 
 A water-leak monitoring dashboard and automation for Home Assistant that automatically adapts to changes in the sensor inventory.
 
-**Current status: v0.6.0 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
+**Current status: v0.7.0 Marketplace development candidate — not installed or approved as production protection.** The first fully tested release will be v1.0.0. Keep independent physical leak alarms in place.
 
 ## Features
 
@@ -18,6 +18,10 @@ A water-leak monitoring dashboard and automation for Home Assistant that automat
 - Physical sensor tests with stored pass times, plus a clearly marked notification test.
 - Local history, configurable thresholds and independent native monitoring watchdog.
 - GUI notification setup: critical iPhone push, backup text, persistent notification, Alexa and tablet; optional flash disabled pending target selection.
+
+## New in 0.7.0
+
+Transparent otter icon corners, compact spaced controls, dedicated Alarm timing cards in Automations and Settings & History, configurable default incident snooze, and expanded physical-button selection for native MQTT/ZHA/Z-Wave press triggers and event entities. Existing automations remain unchanged; button assignments are additional internal listeners. Press a Zigbee2MQTT action once and refresh the button list if discovery has not exposed it yet. To retrieve a new commit promptly, use Marketplace → repository page → three-dot menu → Update information.
 
 ## New in 0.6.0
 
