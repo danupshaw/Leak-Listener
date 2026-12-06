@@ -1,4 +1,4 @@
-# Marketplace installation — v0.5.0 development candidate
+# Marketplace installation — v0.6.0 development candidate
 
 The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
 
@@ -30,3 +30,6 @@ The sensor selection is now shared in HA storage, defaulting to all sensors disp
 
 ## 0.5.0 changes
 Use Recent Events in Settings & History for the latest eight events and the separate Long-term History tab for the complete archive. Notification destinations display actual configured target names and link to integration options. Expand an active leak notification to acknowledge, snooze for the configured reminder interval, or silence lights. Ordinary notification dismissal is not acknowledgment. Marketplace creates and refreshes the update entity; check Marketplace and Settings > Updates after refresh.
+
+## 0.6.0 changes
+Marketplace refresh is normally automatic every six hours. Use each rule's Test automation control to test configured delivery, including paused rules, without creating a leak. Service acceptance is not receipt confirmation. To assign a physical button, open Settings & History → Physical alarm buttons, select a supported event entity and its press type for each action, choose a snooze duration, then save. If the button only exposes a native HA device trigger, build a native automation using action leak_listener.control_active_alarms and operation snooze or acknowledge. Only current incidents are affected; acknowledgments stop reminders without claiming the sensor is dry. The button is unassigned by default. The approved otter brand image ships in the integration brand folder.
