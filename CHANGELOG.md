@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — development candidate
+- Transparent corners on the existing official blue otter icon; preserve mascot and interior highlights.
+- Smaller input padding and explicit gaps for timed rule pauses and button selection.
+- Dedicated Alarm timing card: reminder interval and separate default incident snooze (15 minutes initially), used by mobile and dashboard incident controls; physical-button duration remains independent.
+- Discover native device press triggers (MQTT/ZHA/Z-Wave) alongside event entities. Existing assignments persist; no separate automation is created or changed. Show binding errors and refresh discovery from the dashboard. Native listener ignores immediate subscription replay during a three-second settling period; test actual button behavior.
+- Document Marketplace Update information workflow.
+
 ## 0.6.0 — development candidate
 - Official blue otter integration brand icon and dashboard header; alternate outline and retro icons preserved in assets.
 - Explicit timed-pause description and duration; separate from per-incident snooze and reminder interval.
