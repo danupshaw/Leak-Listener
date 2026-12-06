@@ -16,6 +16,8 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError
+from .delivery import Delivery
+from . import panel
 
 DOMAIN = "leak_listener"
 STATUS = "sensor.leak_listener_status"
@@ -32,11 +34,37 @@ CONFIG_SCHEMA = vol.Schema({
     })
 }, extra=vol.ALLOW_EXTRA)
 
+DEFAULT_CONFIG = {"battery_threshold": 20, "reminder_minutes": 5, "offline_minutes": 10,
+                  "stale_hours": 48, "exclude": []}
+
 async def async_setup(hass, config):
-    monitor = Monitor(hass, config[DOMAIN])
+    # Retain the old YAML installation path; do not start two monitors.
+    if DOMAIN in config and not hass.config_entries.async_entries(DOMAIN):
+        monitor = Monitor(hass, config[DOMAIN])
+        await monitor.load()
+        hass.data[DOMAIN] = monitor
+        monitor.register()
+    return True
+
+async def async_setup_entry(hass, entry):
+    if DOMAIN in hass.data:
+        raise HomeAssistantError("Remove the legacy Leak Listener YAML package and restart before GUI setup.")
+    monitor = Monitor(hass, DEFAULT_CONFIG)
+    delivery = Delivery(hass, entry)
     await monitor.load()
+    await panel.register(hass)
     hass.data[DOMAIN] = monitor
+    entry.runtime_data = (monitor, delivery)
+    delivery.start()
     monitor.register()
+    return True
+
+async def async_unload_entry(hass, entry):
+    monitor, delivery = entry.runtime_data
+    await monitor.stop()
+    await delivery.stop()
+    panel.remove(hass)
+    hass.data.pop(DOMAIN, None)
     return True
 
 
@@ -56,6 +84,8 @@ class Monitor:
         self.dirty = False
         self.edges = []
         self.startup_recheck = set()
+        self.unsubs = []
+        self.start_task = None
 
     async def load(self):
         stored = await self.store.async_load()
@@ -79,20 +109,36 @@ class Monitor:
             vol.Optional("offline_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
             vol.Optional("stale_hours"): vol.All(vol.Coerce(float), vol.Range(min=0,max=720)),
         }))
-        self.hass.bus.async_listen("mobile_app_notification_action", self.mobile_action)
+        self.unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self.mobile_action))
         if self.hass.is_running:
             self.start(None)
         else:
-            self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self.start)
+            self.unsubs.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self.start))
 
     @callback
     def start(self, event):
         self.running = True
-        self.hass.bus.async_listen("entity_registry_updated", self.changed)
-        self.hass.bus.async_listen("device_registry_updated", self.changed)
-        self.hass.bus.async_listen("area_registry_updated", self.changed)
-        self.hass.async_create_task(self.scan(restarting=True))
-        async_track_time_interval(self.hass, self.changed, timedelta(seconds=30))
+        for event_type in ("entity_registry_updated", "device_registry_updated", "area_registry_updated"):
+            self.unsubs.append(self.hass.bus.async_listen(event_type, self.changed))
+        self.start_task = self.hass.async_create_task(self.scan(restarting=True))
+        self.unsubs.append(async_track_time_interval(self.hass, self.changed, timedelta(seconds=30)))
+
+    async def stop(self):
+        self.running = False
+        for unsub in self.unsubs:
+            unsub()
+        self.unsubs.clear()
+        if self.unsubscribe:
+            self.unsubscribe()
+            self.unsubscribe = None
+        for task in (self.start_task, self.task):
+            if task and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        for service in ("acknowledge", "silence_lights", "snooze", "retire_incident",
+                        "start_test", "cancel_test", "test_notification", "configure"):
+            self.hass.services.async_remove(DOMAIN, service)
+        self.hass.states.async_remove(STATUS)
 
     @callback
     def changed(self, event):
