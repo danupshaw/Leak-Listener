@@ -4,6 +4,7 @@ import base64
 from copy import deepcopy
 from pathlib import Path
 import unittest
+import time
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/leak_listener"
 
@@ -16,7 +17,7 @@ def isolated(path, names, extra):
     exec(compile(tree, path, "exec"), ns)
     return ns
 
-r = isolated("rules.py", {"CHANNELS", "DEFAULT_RULES", "default_rule", "apply_rule_change"}, {"deepcopy": deepcopy})
+r = isolated("rules.py", {"CHANNELS", "DEFAULT_RULES", "default_rule", "apply_rule_change"}, {"deepcopy": deepcopy, "time": time})
 import binascii
 p = isolated("photos.py", {"MAX_BYTES", "validate_jpeg"}, {"base64": base64, "binascii": binascii})
 
@@ -45,6 +46,16 @@ class Rules(unittest.TestCase):
             self.change("resume")
         self.change("reinstall")
         self.assertEqual(self.rules["leak"], r["default_rule"]("leak"))
+
+    def test_timed_snooze_and_resume(self):
+        self.change("snooze", minutes=15)
+        self.assertGreater(self.rules["leak"]["snooze_until"], time.time()+890)
+        self.assertEqual(self.rules["leak"]["status"], "active")
+        self.assertEqual(self.rules["reminder"]["snooze_until"], 0)
+        self.change("resume")
+        self.assertEqual(self.rules["leak"]["snooze_until"], 0)
+        with self.assertRaises(ValueError):
+            self.change("snooze", minutes=0)
 
     def test_invalid_channels_and_prefix(self):
         with self.assertRaises(ValueError):
