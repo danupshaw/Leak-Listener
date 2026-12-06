@@ -135,8 +135,9 @@ class LeakListenerCard extends HTMLElement {
     if(!inc.acknowledged){
       controls.append(this.button("Acknowledge — stop reminders",()=>this.incidentAction("acknowledge",data)));
       const select=this.el("select");select.setAttribute("aria-label","Snooze duration");
-      for(const m of [5,10,15,30,60,120]){const o=this.el("option",m+" min");o.value=String(m);select.append(o);}
-      select.value="15";controls.append(select,this.button(snoozed?"Extend snooze":"Snooze alarm",()=>this.incidentAction("snooze",{...data,minutes:Number(select.value)})));
+      const preferred=this._hass.states["sensor.leak_listener_status"]?.attributes?.snooze_minutes||15;
+      for(const m of [...new Set([5,10,15,30,60,120,preferred])].sort((x,y)=>x-y)){const o=this.el("option",m+" min");o.value=String(m);select.append(o);}
+      select.value=String(preferred);const snoozeRow=this.el("div",undefined,"compact-controls");snoozeRow.append(select,this.button(snoozed?"Extend snooze":"Snooze alarm",()=>this.incidentAction("snooze",{...data,minutes:Number(select.value)})));controls.append(snoozeRow);
     }
     if(inc.acknowledged||snoozed)controls.append(this.button("Resume reminders",()=>this.incidentAction("resume_incident",data)));
     if(!inc.lights_muted)controls.append(this.button("Silence lights only",()=>this.incidentAction("silence_lights",data)));
@@ -176,25 +177,55 @@ class LeakListenerCard extends HTMLElement {
       document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     }catch(err){alert("History export failed: "+(err.message||err));}finally{this._exportBusy=false;this.render();}
   }
+  async loadButtons(){
+    if(this._buttonLoading)return;
+    this._buttonLoading=true;this._buttonError="";
+    try{this._buttonChoices=await this._hass.callWS({type:"leak_listener/buttons/list"});}
+    catch(err){this._buttonError=err.message||String(err);}
+    finally{this._buttonLoading=false;if(this.isConnected)this.render();}
+  }
   buttons(card,a) {
-    card.append(this.el("p","Assign a physical Zigbee button to snooze or acknowledge current leak alarms without opening the dashboard. No button is assigned by default. New incidents are never suppressed.","muted"));
+    card.append(this.el("p","Choose any supported physical button, including Zigbee2MQTT device triggers and event entities. Assignments are added to Leak Listener; they do not replace existing automations or claim exclusive use of a button.","muted"));
     if(!this._hass.user?.is_admin){card.append(this.el("p","An administrator can change these shared settings.","muted"));return;}
-    const cfg=a.button_controls||{}, fields={};
-    const candidates=Object.values(this._hass.states).filter(s=>s.entity_id.startsWith("event.")&&Array.isArray(s.attributes.event_types)).sort((x,y)=>String(x.attributes.friendly_name||x.entity_id).localeCompare(String(y.attributes.friendly_name||y.entity_id)));
+    const cfg=a.button_controls||{};
+    if(!this._buttonDraft)this._buttonDraft={...cfg};
+    const draft=this._buttonDraft,fields={};
+    if(!this._buttonChoices&&!this._buttonLoading&&!this._buttonError)this.loadButtons();
+    const fallback=Object.values(this._hass.states).filter(s=>s.entity_id.startsWith("event.")&&Array.isArray(s.attributes.event_types)).map(s=>({id:s.entity_id,label:(s.attributes.friendly_name||s.entity_id)+" (event entity)",presses:s.attributes.event_types.map(t=>({id:t,label:t.replaceAll("_"," ")}))}));
+    const candidates=this._buttonChoices||fallback;
+    card.append(this.el("p",this._buttonLoading?"Finding available button presses…":candidates.length+" button sources available. Includes buttons already used elsewhere.","muted small"),this.button("Refresh button list",()=>this.loadButtons()));
+    if(this._buttonError)card.append(this.el("p","Device trigger discovery failed: "+this._buttonError+". Event entities are still available; retry refresh.","warn small"));
+    for(const error of a.button_binding_errors||[])card.append(this.el("p",error,"warn"));
     for(const [role,title] of [["snooze","Snooze current alarms"],["ack","Acknowledge current alarms (stop repeats)"]]){
       const item=this.el("div",undefined,"item");item.append(this.el("h3",title));
       const entity=this.el("select"),event=this.el("select");entity.setAttribute("aria-label",title+" button");event.setAttribute("aria-label",title+" press");
       const empty=this.el("option","Not assigned");empty.value="";entity.append(empty);
-      for(const state of candidates){const o=this.el("option",state.attributes.friendly_name||state.entity_id);o.value=state.entity_id;entity.append(o);}
-      if(cfg[role+"_entity"]&&!candidates.some(s=>s.entity_id===cfg[role+"_entity"])){const o=this.el("option",cfg[role+"_entity"]+" (unavailable)");o.value=cfg[role+"_entity"];entity.append(o);}
-      entity.value=cfg[role+"_entity"]||"";
-      const fill=(saved)=>{event.replaceChildren();const blank=this.el("option","Choose press type");blank.value="";event.append(blank);const st=this._hass.states[entity.value];for(const kind of st?.attributes?.event_types||[]){const o=this.el("option",kind.replaceAll("_"," "));o.value=kind;event.append(o);}event.value=saved||"";};
-      fill(cfg[role+"_event"]);entity.onchange=()=>fill("");fields[role]={entity,event};item.append(entity,event);card.append(item);
+      for(const source of candidates){const o=this.el("option",source.label);o.value=source.id;entity.append(o);}
+      if(draft[role+"_entity"]&&!candidates.some(s=>s.id===draft[role+"_entity"])){const o=this.el("option",draft[role+"_entity"]+" (not currently discovered)");o.value=draft[role+"_entity"];entity.append(o);}
+      entity.value=draft[role+"_entity"]||"";
+      const fill=(saved)=>{event.replaceChildren();const blank=this.el("option","Choose press type");blank.value="";event.append(blank);const source=candidates.find(s=>s.id===entity.value);for(const press of source?.presses||[]){const o=this.el("option",press.label);o.value=press.id;event.append(o);}if(saved&&!source?.presses?.some(p=>p.id===saved)){const o=this.el("option","Previously assigned press (not discovered)");o.value=saved;event.append(o);}event.value=saved||"";event.disabled=!entity.value;};
+      fill(draft[role+"_event"]);
+      entity.onchange=()=>{draft[role+"_entity"]=entity.value;draft[role+"_event"]="";fill("");};
+      event.onchange=()=>{draft[role+"_event"]=event.value;};
+      fields[role]={entity,event};const group=this.el("div",undefined,"button-fields");
+      const first=this.el("label","Button source","field-label");first.append(entity);
+      const second=this.el("label","Press type","field-label");second.append(event);
+      group.append(first,second);item.append(group);card.append(item);
     }
-    const mins=this.el("input");mins.type="number";mins.min="1";mins.max="1440";mins.value=cfg.minutes||15;mins.style.cssText="width:80px;height:auto";const label=this.el("label","Button snooze duration (minutes): ");label.append(mins);card.append(label);
-    card.append(this.button("Save physical button settings",async()=>{if(!mins.checkValidity()||!mins.value)return;for(const role of ["snooze","ack"]){if(Boolean(fields[role].entity.value)!==Boolean(fields[role].event.value)){alert("Select both a button and press type, or leave both unassigned.");return;}}try{await this.ws("leak_listener/buttons/configure",{snooze_entity:fields.snooze.entity.value,snooze_event:fields.snooze.event.value,ack_entity:fields.ack.entity.value,ack_event:fields.ack.event.value,minutes:Number(mins.value)});alert("Physical button settings saved.");}catch(_){}}));
-    card.append(this.el("p","For Zigbee devices that only expose native device triggers, create a Home Assistant automation with the button press trigger and the Leak Listener: Control active alarms action. Set operation to snooze or acknowledge. Avoid assigning a button already used for another important action.","muted small"));
+    const mins=this.el("input");mins.type="number";mins.min="1";mins.max="1440";mins.value=draft.minutes||15;mins.style.cssText="width:80px;height:auto";mins.oninput=()=>{draft.minutes=mins.value;};const label=this.el("label","Physical button snooze (minutes): ","compact-label");label.append(mins);card.append(label);
+    card.append(this.button("Save physical button settings",async()=>{if(!mins.checkValidity()||!mins.value)return;for(const role of ["snooze","ack"]){if(Boolean(fields[role].entity.value)!==Boolean(fields[role].event.value)){alert("Select both a button and press type, or leave both unassigned.");return;}}try{const result=await this.ws("leak_listener/buttons/configure",{snooze_entity:fields.snooze.entity.value,snooze_event:fields.snooze.event.value,ack_entity:fields.ack.entity.value,ack_event:fields.ack.event.value,minutes:Number(mins.value)});this._buttonDraft=null;alert(result?.errors?.length?"Saved with binding errors: "+result.errors.join("; "):"Physical button settings saved. Test the selected presses during a marked leak test.");}catch(_){}}));
+    card.append(this.el("p","If a Zigbee2MQTT press is missing, press it once, then refresh this list. For devices without a supported press trigger, use a native HA automation with the Leak Listener: Control active alarms action. Choose snooze or acknowledge. Avoid reusing an important existing button action.","muted small"));
     const link=this.el("a","Open Home Assistant Automations");link.href="/config/automation/dashboard";card.append(link);
+  }
+  alarmTiming(card,a) {
+    card.append(this.el("p","Reminder interval controls how often an unacknowledged wet incident repeats. Alarm snooze temporarily delays that incident’s reminders. Neither setting pauses a delivery rule or marks a sensor dry.","muted small"));
+    const fields={};
+    for(const [key,label,value] of [["reminder_minutes","Repeat leak reminders every (minutes)",a.reminder_minutes],["snooze_minutes","Default alarm snooze (minutes)",a.snooze_minutes||15]]){
+      const row=this.el("label",undefined,"row");const input=this.el("input");input.type="number";input.min="1";input.max="1440";input.step="1";input.value=value;input.style.cssText="width:76px;height:auto";input.disabled=!this._hass.user?.is_admin;fields[key]=input;row.append(this.el("span",label,"grow"),input);card.append(row);
+    }
+    if(this._hass.user?.is_admin)card.append(this.button("Save alarm timing",()=>{const values={};for(const [key,input] of Object.entries(fields)){if(!input.value||!input.checkValidity()){input.reportValidity();return;}values[key]=Number(input.value);}this.command("configure",values);}));
+    card.append(this.el("p","The default snooze is preselected in incident controls and used by phone/tablet notification actions. Physical buttons have their own snooze duration in Settings & History.","muted small"));
+    if(!Object.keys(a.active_incidents||{}).length)card.append(this.el("p","No active leak alarms. Acknowledge and Snooze will appear on Overview and Automations when water is detected.","muted small"));
   }
   recent(card,a) {
     const rows=(a.history||[]).slice(0,8);
@@ -272,9 +303,9 @@ class LeakListenerCard extends HTMLElement {
             else {
               const timed=this.el("details"), summary=this.el("summary","Temporarily pause this automation");
               timed.append(summary,this.el("p","This pauses this automation's external notifications for ALL incidents. It does not change the leak reminder interval or acknowledge an incident.","muted small"));
-              const label=this.el("label","Pause for: "),select=this.el("select");select.setAttribute("aria-label","Temporary pause duration");
+              const label=this.el("label","Pause for: "),select=this.el("select");select.setAttribute("aria-label","Temporary pause duration");label.className="compact-label";
               for(const m of [5,15,30,60,120]){const o=this.el("option",m+" minutes");o.value=String(m);select.append(o);}select.value="15";
-              label.append(select);timed.append(label,this.button("Start timed pause",()=>{if(confirm("Pause this automation for "+select.value+" minutes for ALL incidents? Persistent HA safety notices remain active."))this.ruleAction(rule,"snooze",{minutes:Number(select.value)});}));
+              label.append(select);const group=this.el("div",undefined,"compact-controls");group.append(label,this.button("Start timed pause",()=>{if(confirm("Pause this automation for "+select.value+" minutes for ALL incidents? Persistent HA safety notices remain active."))this.ruleAction(rule,"snooze",{minutes:Number(select.value)});}));timed.append(group);
               item.append(timed);
             }
           }
@@ -301,7 +332,7 @@ class LeakListenerCard extends HTMLElement {
     const style = this.el("style");
     style.textContent = ":host{display:block}ha-card{padding:16px;box-sizing:border-box}h2{font-size:20px;margin:0 0 14px}h3{font-size:16px;margin:14px 0 8px}p{margin:6px 0}.muted{color:var(--secondary-text-color)}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}.grow{flex:1;min-width:120px}.item{border:1px solid var(--divider-color);border-radius:12px;padding:12px;margin:8px 0}.wet{border-color:var(--error-color,#db4437)}.good{color:var(--success-color,#43a047)}.warn{color:var(--warning-color,#f9a825)}.danger{color:var(--error-color,#db4437);font-weight:600}button,select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px;cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--primary-color)}button:hover{border-color:var(--primary-color)}input{width:20px;height:20px}progress{width:100%;height:12px;accent-color:var(--success-color,#43a047)}progress.low{accent-color:var(--error-color,#db4437)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.small{font-size:13px}";
     style.textContent += ".thumb{width:100%;height:130px;object-fit:contain;border-radius:8px;display:block;background:var(--secondary-background-color)}.photo-button{padding:0;border:0;width:min(100%,220px);background:none}.photo-box{margin:8px 0}.photo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px;align-items:start}.rule-card{margin:0}.rule-title{font-size:18px;line-height:1.25;min-width:110px}.rule-icon{color:var(--primary-color);--mdc-icon-size:26px;flex:none}.photo-modal-bar{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card-background-color,#fff);z-index:2}.photo-modal-bar h3{margin:0}.modal-close{font-size:26px;line-height:1;width:42px;height:42px;padding:0;flex:none}dialog::backdrop{background:#000b}details{margin:8px 0}summary{cursor:pointer;font-weight:500}";
-    style.textContent+=".dest-heading{display:flex;align-items:center;gap:10px}.dest-heading .rule-icon,.dest-row .rule-icon{color:var(--secondary-text-color)}.dest-row{display:flex;align-items:center;gap:14px;padding:8px 0}.dest-row strong{font-size:16px;font-weight:500}.dest-row p{margin:3px 0}.dest-link{display:block;text-align:center;text-decoration:none;font-weight:600;color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;padding:14px;margin:12px 0}.dest-link:hover{border-color:var(--primary-color)}";
+    style.textContent+=".compact-controls{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:8px 0 4px}.compact-label{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}.compact-controls select,.compact-controls button,.button-fields select{padding:6px 8px;max-width:100%;min-height:34px;box-sizing:border-box}.button-fields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}.field-label{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:13px;color:var(--secondary-text-color)}.field-label select{width:100%;min-width:0;color:var(--primary-text-color);font-size:14px}.dest-heading{display:flex;align-items:center;gap:10px}.dest-heading .rule-icon,.dest-row .rule-icon{color:var(--secondary-text-color)}.dest-row{display:flex;align-items:center;gap:14px;padding:8px 0}.dest-row strong{font-size:16px;font-weight:500}.dest-row p{margin:3px 0}.dest-link{display:block;text-align:center;text-decoration:none;font-weight:600;color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;padding:14px;margin:12px 0}.dest-link:hover{border-color:var(--primary-color)}";
     root.append(style);
     const card = this.el("ha-card");
     root.append(card);
@@ -315,7 +346,7 @@ class LeakListenerCard extends HTMLElement {
     const allActive = Object.entries(active);
     const health = rows.filter(r=>r.health);
     const shown = rows.filter(r=>!this._hidden.has(r.photo_key));
-    const title = {overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Testing & monitoring",history:"Long-term event history",recent:"Recent events",destinations:"Notification destinations",buttons:"Physical alarm buttons",automations:"Alert automation manager",photos:"Sensor location photos"}[view];
+    const title = {overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Testing & monitoring",history:"Long-term event history",recent:"Recent events",destinations:"Notification destinations",buttons:"Physical alarm buttons",timing:"Alarm timing",automations:"Alert automation manager",photos:"Sensor location photos"}[view];
     card.append(this.el("h2",title));
     if (view === "overview") {
       const summary = allActive.length ? allActive.length + " ACTIVE LEAK INCIDENT(S)" :
@@ -326,6 +357,7 @@ class LeakListenerCard extends HTMLElement {
       const disabled=(a.rules||[]).filter(r=>r.status!=="active"||(r.snooze_until||0)>Date.now()/1000);
       if(disabled.length)card.append(this.el("p",disabled.length+" alert rule(s) paused, snoozed or deleted — check Automations.","warn"));
       if(allActive.length)card.append(this.el("p","Acknowledge an incident below to stop its repeated alarms. Snooze temporarily; neither action marks a wet sensor dry.","muted"));
+      else card.append(this.el("p","No active alarms. Acknowledge and Snooze appear here when a sensor detects water. Alarm timing is in Automations or Settings & History.","muted small"));
       for (const [eid,inc] of allActive) {
         const r = rows.find(x=>x.entity_id===eid);
         const box = this.el("div",undefined,"item wet");
@@ -395,7 +427,7 @@ class LeakListenerCard extends HTMLElement {
     } else if (view==="settings") {
       card.append(this.el("p","Monitoring thresholds are shared across devices and retained after restart.","muted"));
       const fields={};
-      for(const [key,label,min,max,step] of [["battery_threshold","Low battery (%)",0,100,1],["reminder_minutes","Reminder (minutes)",1,1440,1],["offline_minutes","Offline grace (minutes)",1,1440,1],["stale_hours","No sensor updates (hours; 0 disables)",0,720,1]]){
+      for(const [key,label,min,max,step] of [["battery_threshold","Low battery (%)",0,100,1],["offline_minutes","Offline grace (minutes)",1,1440,1],["stale_hours","No sensor updates (hours; 0 disables)",0,720,1]]){
         const line=this.el("label",undefined,"row");
         const input=this.el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a[key];input.style.width="75px";input.style.height="auto";fields[key]=input;
         line.append(this.el("span",label,"grow"),input);card.append(line);
@@ -420,6 +452,8 @@ class LeakListenerCard extends HTMLElement {
       card.append(this.el("p","Add a photo of each sensor in its actual location. Click any thumbnail to enlarge. Photos stay in your Home Assistant storage, not GitHub.","muted"));
       const gallery=this.el("div",undefined,"photo-grid");
       for(const r of rows){const item=this.el("div",undefined,"item");item.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));this.photo(r,item,true);gallery.append(item);}card.append(gallery);
+    } else if(view==="timing"){
+      this.alarmTiming(card,a);
     } else if(view==="buttons"){
       this.buttons(card,a);
     } else if(view==="destinations"){
@@ -460,7 +494,7 @@ class LeakListenerPanel extends HTMLElement {
     style.textContent=":host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color)}header{display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:2;padding:12px 16px;background:var(--app-header-background-color,var(--card-background-color));color:var(--app-header-text-color,var(--primary-text-color));box-shadow:0 1px 5px #0002}h1{font-size:20px;margin:0}nav{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;max-width:1600px;margin:auto}button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px 13px;cursor:pointer}button[aria-current=true]{background:var(--primary-color);color:var(--text-primary-color,#fff)}.body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;max-width:1600px;margin:auto;padding:0 16px 24px;align-items:start}a{color:var(--primary-color)}";
     const header=document.createElement("header"),menu=document.createElement("button"),title=document.createElement("h1");
     menu.textContent="☰";menu.setAttribute("aria-label","Toggle sidebar");menu.onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
-    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/leak_listener_static_060/icon.png";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();header.append(menu,brand,title);
+    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/leak_listener_static_070/icon.png";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();header.append(menu,brand,title);
     const nav=document.createElement("nav"),body=document.createElement("main");body.className="body";
     this._nav=nav;this._body=body;root.append(style,header,nav,body);this._ready=true;this.show(this._page);
   }
@@ -470,7 +504,7 @@ class LeakListenerPanel extends HTMLElement {
     for(const [id,label] of [["overview","Overview"],["selection","Sensor Selection"],["photos","Sensor Photos"],["automations","Automations"],["settings","Settings & History"],["history","Long-term History"]]){
       const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-current",String(page===id));b.onclick=()=>this.show(id);this._nav.append(b);
     }
-    const views=page==="overview"?["overview","batteries"]:page==="selection"?["selection"]:page==="photos"?["photos"]:page==="automations"?["destinations","automations"]:page==="history"?["history"]:["settings","destinations","buttons","recent"];
+    const views=page==="overview"?["overview","batteries"]:page==="selection"?["selection"]:page==="photos"?["photos"]:page==="automations"?["destinations","timing","automations"]:page==="history"?["history"]:["timing","settings","destinations","buttons","recent"];
     this._body.style.gridTemplateColumns=["photos","automations","selection","history"].includes(page)?"minmax(0,1fr)":"";
     for(const view of views){
       const card=document.createElement("leak-listener-card");card.setConfig({view});card.hass=this._hass;this._body.append(card);this._cards.push(card);
