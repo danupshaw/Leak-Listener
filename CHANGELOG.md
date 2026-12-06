@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 — original-quality artwork restoration
+- Replace reduced-resolution/quantized artwork with all three approved 724 × 724 full-color RGBA PNGs.
+- Verify exact source Git blob hashes before publication; use identical blue icon bytes for repository and bundled integration branding.
+- Remove obsolete low-resolution WebP alternatives, update README links, and invalidate the panel image cache.
+- No changes to monitoring, notifications, automation rules, or saved settings.
+
 ## 0.7.1 — icon correction
 - Remove the remaining pale outer-edge pixels using an edge-connected transparency mask; preserve the original mascot and interior highlights.
 - Update both official icon copies and versioned dashboard asset URL.
