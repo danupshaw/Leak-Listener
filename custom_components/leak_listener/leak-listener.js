@@ -4,7 +4,13 @@ class LeakListenerCard extends HTMLElement {
     super();
     this.attachShadow({mode: "open"});
     this._hidden = new Set();
-    try { this._hidden = new Set(JSON.parse(localStorage.getItem("leak-listener-hidden-v1") || "[]")); } catch (_) {}
+    this._historyRows = [];
+    this._historyTotal = 0;
+    this._historyNext = null;
+    this._historySnapshot = null;
+    this._historyKind = "";
+    this._historyLoaded = false;
+    this._historyBusy = false;
     this._filter = "";
     this._sort = "name";
     this._ruleDrafts = new Map();
@@ -13,6 +19,7 @@ class LeakListenerCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     const status = hass.states["sensor.leak_listener_status"];
+    this._hidden = new Set(status?.attributes?.hidden_sensors || []);
     const signature = JSON.stringify(status ? [status.state, status.attributes] : null);
     if (signature !== this._signature) {
       this._signature = signature;
@@ -20,19 +27,13 @@ class LeakListenerCard extends HTMLElement {
     }
   }
   getCardSize() { return 5; }
-  save() {
-    try { localStorage.setItem("leak-listener-hidden-v1", JSON.stringify([...this._hidden])); } catch (_) {}
-    window.dispatchEvent(new Event("leak-listener-selection"));
-    this.render();
+  async selection(operation, key) {
+    try { await this.ws("leak_listener/selection/change", {operation,...(key?{key}:{})}); } catch (_) { this.render(); }
   }
   connectedCallback() {
-    this._listener = () => {
-      try { this._hidden = new Set(JSON.parse(localStorage.getItem("leak-listener-hidden-v1") || "[]")); } catch (_) {}
-      this.render();
-    };
-    window.addEventListener("leak-listener-selection", this._listener);
+    if(this.config?.view==="history" && !this._historyLoaded && !this._historyBusy) this.loadHistory(true);
   }
-  disconnectedCallback() { window.removeEventListener("leak-listener-selection", this._listener); }
+  disconnectedCallback() { if(this._photoDialog) this._photoDialog.close(); }
   el(tag, text, cls) {
     const e = document.createElement(tag);
     if (text !== undefined) e.textContent = text;
@@ -72,13 +73,25 @@ class LeakListenerCard extends HTMLElement {
     } finally { URL.revokeObjectURL(url); }
   }
   openPhoto(row, src) {
+    if(this._photoDialog?.open) this._photoDialog.close();
     const dialog=this.el("dialog");
-    dialog.style.cssText="max-width:min(95vw,900px);max-height:90vh;border:0;border-radius:12px;padding:12px;background:var(--card-background-color);color:var(--primary-text-color);";
-    const image=this.el("img");image.src=src;image.alt=row.name+" location photo";image.style.cssText="display:block;max-width:100%;max-height:73vh;object-fit:contain;margin:auto;";
-    const close=this.button("Close",()=>dialog.close());
-    dialog.append(this.el("h3",row.name+" · "+row.area),image,close);
-    this.shadowRoot.append(dialog);
-    dialog.addEventListener("close",()=>{dialog.remove();this.render();},{once:true});dialog.showModal();
+    dialog.setAttribute("aria-label",row.name+" location photo");
+    dialog.style.cssText="width:min(92vw,920px);max-width:92vw;max-height:90dvh;overflow:auto;box-sizing:border-box;border:0;border-radius:12px;padding:14px;background:var(--card-background-color,#fff);color:var(--primary-text-color);";
+    const bar=this.el("div",undefined,"photo-modal-bar");
+    const heading=this.el("h3",row.name+" · "+row.area,"grow");
+    const close=this.button("×",()=>dialog.close());close.className="modal-close";close.setAttribute("aria-label","Close photo");close.title="Close photo";
+    bar.append(heading,close);
+    const image=this.el("img");image.src=src;image.alt=row.name+" location photo";image.style.cssText="display:block;width:auto;height:auto;max-width:100%;max-height:calc(82dvh - 70px);object-fit:contain;margin:8px auto;";
+    dialog.append(bar,image);
+    dialog.addEventListener("click",event=>{
+      if(event.target!==dialog)return;
+      const r=dialog.getBoundingClientRect();
+      if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();
+    });
+    dialog.addEventListener("cancel",event=>{event.preventDefault();dialog.close();});
+    this._photoDialog=dialog;this.shadowRoot.append(dialog);
+    dialog.addEventListener("close",()=>{dialog.remove();this._photoDialog=null;this.render();},{once:true});
+    dialog.showModal();close.focus();
   }
   photo(row, parent, editable=false) {
     if (!row.photo_key) return;
@@ -111,15 +124,84 @@ class LeakListenerCard extends HTMLElement {
   async ruleAction(rule, operation, extra={}) {
     try{await this.ws("leak_listener/rule/change",{rule:rule.id,operation,...extra});this._ruleDrafts.delete(rule.id);this.render();}catch(_){}
   }
+  mdi(name) { const icon=this.el("ha-icon");icon.setAttribute("icon",name);icon.className="rule-icon";return icon; }
+  async incidentAction(service,data) {
+    await this.command(service,data);
+  }
+  incidentControls(inc,eid) {
+    const controls=this.el("div",undefined,"row");
+    const data={entity_id:eid,incident_id:inc.id};
+    const snoozed=(inc.snooze_until||0)>Date.now()/1000;
+    if(!inc.acknowledged){
+      controls.append(this.button("Acknowledge — stop reminders",()=>this.incidentAction("acknowledge",data)));
+      const select=this.el("select");select.setAttribute("aria-label","Snooze duration");
+      for(const m of [5,10,15,30,60,120]){const o=this.el("option",m+" min");o.value=String(m);select.append(o);}
+      select.value="15";controls.append(select,this.button(snoozed?"Extend snooze":"Snooze alarm",()=>this.incidentAction("snooze",{...data,minutes:Number(select.value)})));
+    }
+    if(inc.acknowledged||snoozed)controls.append(this.button("Resume reminders",()=>this.incidentAction("resume_incident",data)));
+    if(!inc.lights_muted)controls.append(this.button("Silence lights only",()=>this.incidentAction("silence_lights",data)));
+    if(snoozed)controls.append(this.el("p","Snoozed until "+this.format(inc.snooze_until),"warn small"));
+    return controls;
+  }
+  async loadHistory(reset=false) {
+    if(this._historyBusy||!this._hass)return;
+    if(!reset&&this._historyNext===null)return;
+    this._historyBusy=true;
+    try{
+      const data={type:"leak_listener/history/page",limit:100,...(this._historyKind?{kind:this._historyKind}:{})};
+      if(!reset){data.before=this._historyNext;data.snapshot=this._historySnapshot;}
+      const result=await this._hass.callWS(data);
+      this._historyRows=reset?result.rows:[...this._historyRows,...result.rows];
+      this._historyTotal=result.total;this._historyNext=result.next_before;this._historySnapshot=result.snapshot;
+      this._historyLoaded=true;this._historyError="";
+    }catch(err){this._historyError=err.message||String(err);}
+    finally{this._historyBusy=false;if(this.isConnected)this.render();}
+  }
+  async exportHistory(format) {
+    if(this._exportBusy)return;
+    this._exportBusy=true;this.render();
+    try{
+      let before=null,snapshot=null,rows=[];
+      do {
+        const req={type:"leak_listener/history/page",limit:1000};
+        if(before!==null){req.before=before;req.snapshot=snapshot;}
+        const page=await this._hass.callWS(req);
+        rows.push(...page.rows);snapshot=page.snapshot;before=page.next_before;
+      }while(before!==null);
+      const columns=["timestamp","kind","entity_id","name","area","detail"];
+      const clean=v=>{let str=String(v??"");if(/^[=+@\-\t\r\n]/.test(str))str="'"+str;return '"'+str.replaceAll('"','""')+'"';};
+      const output=format==="json"?JSON.stringify(rows,null,2):columns.join(",")+"\r\n"+rows.map(row=>columns.map(k=>clean(k==="timestamp"?new Date(row[k]*1000).toISOString():row[k])).join(",")).join("\r\n");
+      const blob=new Blob([output],{type:format==="json"?"application/json":"text/csv;charset=utf-8"});
+      const url=URL.createObjectURL(blob),link=this.el("a");link.href=url;link.download="leak-listener-history-"+new Date().toISOString().slice(0,10)+"."+format;
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(err){alert("History export failed: "+(err.message||err));}finally{this._exportBusy=false;this.render();}
+  }
+  history(card,a) {
+    card.append(this.el("p","Long-term local event archive. Export includes all stored events, not only those on screen.","muted"));
+    const controls=this.el("div",undefined,"row"),filter=this.el("select");filter.setAttribute("aria-label","Filter history");
+    for(const [value,label] of [["","All events"],["leak","New leaks"],["dry","Resolved leaks"],["reminder","Reminders"],["health","Sensor health"],["acknowledge","Acknowledgments"],["snooze","Snoozes"],["test_passed","Physical tests"]]){const o=this.el("option",label);o.value=value;filter.append(o);}
+    filter.value=this._historyKind;filter.onchange=()=>{this._historyKind=filter.value;this.loadHistory(true);};
+    controls.append(filter,this.button("Refresh",()=>this.loadHistory(true)),this.button(this._exportBusy?"Exporting…":"Export CSV",()=>this.exportHistory("csv")),this.button("Export JSON",()=>this.exportHistory("json")));card.append(controls);
+    if(this._historyError)card.append(this.el("p","Archive unavailable: "+this._historyError+"; showing recent events.","warn"));
+    const rows=this._historyLoaded?this._historyRows:(a.history||[]);
+    card.append(this.el("p",this._historyLoaded?rows.length+" of "+this._historyTotal+" matching events":"Recent events","muted small"));
+    for(const e of rows){const box=this.el("div",undefined,"item");box.append(this.el("strong",e.kind.replaceAll("_"," ")+" · "+e.name),this.el("p",this.format(e.timestamp)+" · "+e.area,"muted small"),this.el("p",e.detail||""));card.append(box);}
+    if(!rows.length)card.append(this.el("p","No matching events.","muted"));
+    if(this._historyNext!==null)card.append(this.button("Load more",()=>this.loadHistory()));
+  }
   rules(card,a){
     card.append(this.el("p","These are Leak Listener's built-in alert automations, not separate Home Assistant automation entities. Monitoring and persistent HA safety notices remain active even when a delivery rule is paused or deleted.","muted"));
     const names={phone:"Critical phone push",tablet:"Tablet push",text:"Backup text",voice:"Alexa announcements",lights:"Short light flashes"};
     const rules=a.rules||[],targets=a.notification_targets||{};
     if(!rules.length){card.append(this.el("p","Automation controls unavailable. Update/restart the integration.","warn"));return;}
+    const grid=this.el("div",undefined,"rule-grid");
+    const icons={leak:"mdi:water-alert",reminder:"mdi:timer-alert-outline",restart:"mdi:restart",dry:"mdi:check-circle-outline",health:"mdi:battery-alert",health_clear:"mdi:heart-pulse",removed:"mdi:radar",retired:"mdi:archive-check-outline",watchdog:"mdi:shield-check-outline",test:"mdi:bell-ring-outline"};
     for(const rule of rules){
-      const item=this.el("div",undefined,"item");
+      const item=this.el("div",undefined,"item rule-card");
+      const snoozed=(rule.snooze_until||0)>Date.now()/1000;
       const line=this.el("div",undefined,"row");
-      line.append(this.el("strong",rule.label,"grow"),this.el("span",rule.status==="active"?"Enabled":rule.status==="paused"?"Paused":"Deleted",rule.status==="active"?"good":"warn"));
+      line.append(this.mdi(icons[rule.id]||"mdi:cog"),this.el("strong",rule.label,"grow rule-title"),this.el("span",snoozed?"Snoozed":rule.status==="active"?"Enabled":rule.status==="paused"?"Paused":"Deleted",rule.status==="active"&&!snoozed?"good":"warn"));
+      if(snoozed)item.append(this.el("p","Delivery snoozed until "+this.format(rule.snooze_until),"warn small"));
       item.append(line,this.el("p",rule.description,"muted small"));
       if(rule.status==="active" && !rule.channels.some(ch=>(targets[ch]||[]).length))item.append(this.el("p","No configured delivery destinations; HA persistent notice only.","warn small"));
       if(rule.status!=="deleted"){
@@ -142,13 +224,18 @@ class LeakListenerCard extends HTMLElement {
         if(rule.status==="deleted")controls.append(this.button("Reinstall defaults",()=>this.ruleAction(rule,"reinstall")));
         else{
           controls.append(this.button(rule.status==="active"?"Pause":"Resume",()=>{if(rule.status!=="active"||confirm("Pause this rule's phone, text, voice and light delivery? Persistent HA notices still work."))this.ruleAction(rule,rule.status==="active"?"pause":"resume");}));
+          if(rule.status==="active"){
+            if(snoozed)controls.append(this.button("End snooze",()=>this.ruleAction(rule,"resume")));
+            else {const select=this.el("select");select.setAttribute("aria-label","Rule snooze duration");for(const m of [5,15,30,60,120]){const o=this.el("option",m+" min");o.value=String(m);select.append(o);}select.value="15";controls.append(select,this.button("Snooze rule",()=>{if(confirm("Temporarily snooze this rule for ALL incidents? New incidents may not send this rule’s external alerts. Persistent HA notices remain active."))this.ruleAction(rule,"snooze",{minutes:Number(select.value)});}));}
+          }
           controls.append(this.button("Delete",()=>{if(confirm("Delete this rule's custom settings and stop its delivery? You can reinstall defaults later."))this.ruleAction(rule,"delete");}));
           controls.append(this.button("Reset defaults",()=>{if(confirm("Replace this rule's settings with defaults and enable it?"))this.ruleAction(rule,"reinstall");}));
         }
         item.append(controls);
       }
-      card.append(item);
+      grid.append(item);
     }
+    card.append(grid);
     const link=this.el("a","Open Home Assistant Automations");link.href="/config/automation/dashboard";
     card.append(this.el("p","For advanced custom actions, create a native HA automation using event type leak_listener_alert. It runs independently of these built-in delivery rules.","muted small"),link);
   }
@@ -162,7 +249,7 @@ class LeakListenerCard extends HTMLElement {
     root.replaceChildren();
     const style = this.el("style");
     style.textContent = ":host{display:block}ha-card{padding:16px;box-sizing:border-box}h2{font-size:20px;margin:0 0 14px}h3{font-size:16px;margin:14px 0 8px}p{margin:6px 0}.muted{color:var(--secondary-text-color)}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}.grow{flex:1;min-width:120px}.item{border:1px solid var(--divider-color);border-radius:12px;padding:12px;margin:8px 0}.wet{border-color:var(--error-color,#db4437)}.good{color:var(--success-color,#43a047)}.warn{color:var(--warning-color,#f9a825)}.danger{color:var(--error-color,#db4437);font-weight:600}button,select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px;cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--primary-color)}button:hover{border-color:var(--primary-color)}input{width:20px;height:20px}progress{width:100%;height:12px;accent-color:var(--success-color,#43a047)}progress.low{accent-color:var(--error-color,#db4437)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.small{font-size:13px}";
-    style.textContent += ".thumb{width:100%;max-height:130px;object-fit:cover;border-radius:8px;display:block}.photo-button{padding:0;border:0;width:100%;background:none}.photo-box{margin:8px 0}details{margin:8px 0}summary{cursor:pointer;font-weight:500}";
+    style.textContent += ".thumb{width:100%;height:130px;object-fit:contain;border-radius:8px;display:block;background:var(--secondary-background-color)}.photo-button{padding:0;border:0;width:min(100%,220px);background:none}.photo-box{margin:8px 0}.photo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px;align-items:start}.rule-card{margin:0}.rule-title{font-size:18px;line-height:1.25;min-width:110px}.rule-icon{color:var(--primary-color);--mdc-icon-size:26px;flex:none}.photo-modal-bar{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card-background-color,#fff);z-index:2}.photo-modal-bar h3{margin:0}.modal-close{font-size:26px;line-height:1;width:42px;height:42px;padding:0;flex:none}dialog::backdrop{background:#000b}details{margin:8px 0}summary{cursor:pointer;font-weight:500}";
     root.append(style);
     const card = this.el("ha-card");
     root.append(card);
@@ -175,7 +262,7 @@ class LeakListenerCard extends HTMLElement {
     const view = this.config.view || "overview";
     const allActive = Object.entries(active);
     const health = rows.filter(r=>r.health);
-    const shown = rows.filter(r=>!this._hidden.has(r.entity_id));
+    const shown = rows.filter(r=>!this._hidden.has(r.photo_key));
     const title = {overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Testing & monitoring",history:"Recent events",automations:"Alert automation manager",photos:"Sensor location photos"}[view];
     card.append(this.el("h2",title));
     if (view === "overview") {
@@ -184,8 +271,9 @@ class LeakListenerCard extends HTMLElement {
         health.length ? "No leaks detected · health warning" : "All monitored sensors dry";
       card.append(this.el("h3",summary,allActive.length||!rows.length?"danger":health.length||rows.some(r=>!["on","off"].includes(r.state))?"warn":"good"));
       card.append(this.el("p",rows.length+" monitored · "+shown.length+" selected for display · "+health.length+" health warning(s)","muted"));
-      const disabled=(a.rules||[]).filter(r=>r.status!=="active");
-      if(disabled.length)card.append(this.el("p",disabled.length+" alert rule(s) paused or deleted — check Automations.","warn"));
+      const disabled=(a.rules||[]).filter(r=>r.status!=="active"||(r.snooze_until||0)>Date.now()/1000);
+      if(disabled.length)card.append(this.el("p",disabled.length+" alert rule(s) paused, snoozed or deleted — check Automations.","warn"));
+      if(allActive.length)card.append(this.el("p","Acknowledge an incident below to stop its repeated alarms. Snooze temporarily; neither action marks a wet sensor dry.","muted"));
       for (const [eid,inc] of allActive) {
         const r = rows.find(x=>x.entity_id===eid);
         const box = this.el("div",undefined,"item wet");
@@ -193,10 +281,8 @@ class LeakListenerCard extends HTMLElement {
         box.append(this.el("p",inc.missing?"Sensor removed — clearance not confirmed":r?.state==="on"?"Water detected":"Sensor unavailable — clearance not confirmed","danger"));
         box.append(this.el("p","Since "+this.format(inc.started)+(inc.acknowledged?" · Acknowledged":"")+(inc.lights_muted?" · Lights silenced":""),"small"));
         if(r)this.photo(r,box);
-        const controls = this.el("div",undefined,"row");
+        const controls = this.incidentControls(inc,eid);
         const data = {entity_id:eid,incident_id:inc.id};
-        if (!inc.acknowledged) controls.append(this.button("Acknowledge",()=>this.command("acknowledge",data)),this.button("Snooze",()=>this.command("snooze",data)));
-        if (!inc.lights_muted) controls.append(this.button("Silence lights only",()=>this.command("silence_lights",data)));
         if (inc.missing) controls.append(this.button("Retire removed sensor incident",()=>{if(confirm("Only retire after physically confirming the leak source is safe. This does not prove a dry sensor reading. Continue?"))this.command("retire_incident",data);}));
         box.append(controls); card.append(box);
       }
@@ -215,9 +301,9 @@ class LeakListenerCard extends HTMLElement {
       }
       card.append(grid);
     } else if (view==="selection") {
-      card.append(this.el("p","Display only. All discovered sensors remain monitored. New sensors are shown automatically; choices are saved on this browser/device.","muted"));
+      card.append(this.el("p","Display only. All discovered sensors remain monitored. New sensors are shown automatically. Selections are shared across all HA users and devices; administrators can change them.","muted"));
       const controls=this.el("div",undefined,"row");
-      controls.append(this.button("Select all",()=>{this._hidden.clear();this.save();}),this.button("Deselect current",()=>{for(const r of rows)this._hidden.add(r.entity_id);this.save();}));
+      if(this._hass.user?.is_admin)controls.append(this.button("Select all",()=>this.selection("all")),this.button("Deselect current",()=>this.selection("none")));
       const select=this.el("select");
       for(const area of ["All locations",...new Set(rows.map(r=>r.area))]) {
         const o=this.el("option",area);o.value=area==="All locations"?"":area;select.append(o);
@@ -226,8 +312,8 @@ class LeakListenerCard extends HTMLElement {
       card.append(controls);
       for(const r of rows.filter(r=>!this._filter||r.area===this._filter)) {
         const label=this.el("label",undefined,"row item");
-        const input=this.el("input");input.type="checkbox";input.checked=!this._hidden.has(r.entity_id);
-        input.onchange=()=>{input.checked?this._hidden.delete(r.entity_id):this._hidden.add(r.entity_id);this.save();};
+        const input=this.el("input");input.type="checkbox";input.checked=!this._hidden.has(r.photo_key);input.disabled=!this._hass.user?.is_admin;
+        input.onchange=()=>this.selection(input.checked?"show":"hide",r.photo_key);
         const txt=this.el("div",undefined,"grow");txt.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));
         label.append(input,txt);card.append(label);
       }
@@ -280,14 +366,11 @@ class LeakListenerCard extends HTMLElement {
       this.rules(card,a);
     } else if(view==="photos"){
       card.append(this.el("p","Add a photo of each sensor in its actual location. Click any thumbnail to enlarge. Photos stay in your Home Assistant storage, not GitHub.","muted"));
-      for(const r of rows){const item=this.el("div",undefined,"item");item.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));this.photo(r,item,true);card.append(item);}
+      const gallery=this.el("div",undefined,"photo-grid");
+      for(const r of rows){const item=this.el("div",undefined,"item");item.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));this.photo(r,item,true);gallery.append(item);}card.append(gallery);
     } else if(view==="history"){
-      for(const e of a.history||[]){
-        const box=this.el("div",undefined,"item");
-        box.append(this.el("strong",e.kind.replaceAll("_"," ")+" · "+e.name),this.el("p",this.format(e.timestamp)+" · "+e.area,"muted small"),this.el("p",e.detail||""));
-        card.append(box);
-      }
-      if(!(a.history||[]).length)card.append(this.el("p","No events recorded yet.","muted"));
+      this.history(card,a);
+
     }
   }
 }
@@ -316,7 +399,7 @@ class LeakListenerPanel extends HTMLElement {
     const root=this.shadowRoot;
     root.replaceChildren();
     const style=document.createElement("style");
-    style.textContent=":host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color)}header{display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:2;padding:12px 16px;background:var(--app-header-background-color,var(--card-background-color));color:var(--app-header-text-color,var(--primary-text-color));box-shadow:0 1px 5px #0002}h1{font-size:20px;margin:0}nav{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;max-width:1100px;margin:auto}button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px 13px;cursor:pointer}button[aria-current=true]{background:var(--primary-color);color:var(--text-primary-color,#fff)}.body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;max-width:1100px;margin:auto;padding:0 16px 24px;align-items:start}a{color:var(--primary-color)}";
+    style.textContent=":host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color)}header{display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:2;padding:12px 16px;background:var(--app-header-background-color,var(--card-background-color));color:var(--app-header-text-color,var(--primary-text-color));box-shadow:0 1px 5px #0002}h1{font-size:20px;margin:0}nav{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;max-width:1600px;margin:auto}button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px 13px;cursor:pointer}button[aria-current=true]{background:var(--primary-color);color:var(--text-primary-color,#fff)}.body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;max-width:1600px;margin:auto;padding:0 16px 24px;align-items:start}a{color:var(--primary-color)}";
     const header=document.createElement("header"),menu=document.createElement("button"),title=document.createElement("h1");
     menu.textContent="☰";menu.setAttribute("aria-label","Toggle sidebar");menu.onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
     title.textContent="Leak Listener";header.append(menu,title);
@@ -330,15 +413,17 @@ class LeakListenerPanel extends HTMLElement {
       const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-current",String(page===id));b.onclick=()=>this.show(id);this._nav.append(b);
     }
     const views=page==="overview"?["overview","batteries"]:page==="selection"?["selection"]:page==="photos"?["photos"]:page==="automations"?["automations"]:["settings","history"];
+    this._body.style.gridTemplateColumns=["photos","automations","selection","history"].includes(page)?"minmax(0,1fr)":"";
     for(const view of views){
       const card=document.createElement("leak-listener-card");card.setConfig({view});card.hass=this._hass;this._body.append(card);this._cards.push(card);
     }
     if(page==="settings"||page==="automations"){
       const box=document.createElement("ha-card");box.style.padding="16px";
       const h=document.createElement("h2");h.textContent="Notification channels";
-      const p=document.createElement("p");p.textContent="Change phone, tablet, text, Alexa, and optional lights in the Leak Listener integration options. Persistent HA safety notices are always on. Individual rule delivery is managed in Automations.";
-      const a=document.createElement("a");a.href="/config/integrations";a.textContent="Open Devices & Services → Leak Listener → Configure";
-      box.append(h,p,a);this._body.append(box);
+      const p=document.createElement("p");p.textContent="To change which actual phones, tablets, text services, Alexa speakers or lights receive alerts, open Leak Listener’s integration entry below and choose Configure. Use this dashboard to select which channels each automation uses. Persistent HA safety notices are always on.";
+      const a=document.createElement("a");const entry=this._hass.states["sensor.leak_listener_status"]?.attributes?.entry_id;
+      a.href="/config/integrations/integration/leak_listener"+(entry?"#config_entry="+encodeURIComponent(entry):"");a.textContent="Open Leak Listener → Configure delivery destinations and lights";
+      box.append(h,p,a);if(page==="automations")this._body.prepend(box);else this._body.append(box);
     }
   }
 }
