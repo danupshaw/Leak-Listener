@@ -16,6 +16,13 @@
 
 Outstanding installation-specific checks above remain open; the version promotion does not certify them as completed.
 
+## 1.1.0 — next minor release: distribution and documentation polish
+- [ ] Replace Marketplace's commit-hash version labels with actual semantic release versions matching the integration manifest (for example, 1.1.0). Investigate tagged GitHub releases and Marketplace's release selection/update behavior; publish matching tags/releases, preserve the existing installation and upgrade path, and verify installed and available version labels in the live Marketplace.
+- [ ] Rewrite README.md for ordinary Home Assistant users: clear introduction, benefits, feature overview, screenshots where available, concise GUI installation and upgrade instructions, configuration examples, safety limitations, troubleshooting and links to detailed documentation. Retain official original-quality otter artwork, use readable headings and spacing, and distinguish current features from historical changes.
+- [ ] Correct stale repository visibility and publication instructions after checking the actual distribution configuration; review legacy documentation for consistency.
+
+These are the first priorities for the next minor release; no functional changes are implied by adding them here.
+
 ## Future (optional)
 - Native HA automation creation/editing bridge for users wanting the standard automation editor; current event-based custom automation extension remains available.
 - Optional smart water shutoff valve with plumbing/roof classification, confirmation, manual override and valve position verification.
