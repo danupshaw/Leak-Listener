@@ -4,7 +4,8 @@ import asyncio
 import logging
 from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.exceptions import HomeAssistantError
+from .rules import RuleBook
+from .config_flow import service_labels, friendly_service
 
 _LOGGER = logging.getLogger(__name__)
 PATH = "/leak-listener"
@@ -18,6 +19,14 @@ class Delivery:
         self.unsubs = []
         self.tasks = set()
         self.watchdog_warned = False
+        self.rules = RuleBook(hass)
+
+    def targets(self):
+        cfg = {**self.entry.data, **self.entry.options}
+        labels = service_labels(self.hass)
+        return {key: [friendly_service(s, labels) for s in cfg.get(key, [])] for key in ("phone", "tablet", "text", "voice")} | {
+            "lights": [self.hass.states.get(e).name if self.hass.states.get(e) else e for e in cfg.get("lights", [])] if cfg.get("flash_enabled") else []
+        }
 
     def start(self):
         self.unsubs.append(self.hass.bus.async_listen(EVENT, self.receive))
@@ -53,10 +62,15 @@ class Delivery:
         cfg = {**self.entry.data, **self.entry.options}
         incident = n.get("incident_id") or ""
         kind = n.get("kind", "health")
+        rule = self.rules.rules.get(n.get("rule_id", kind))
+        enabled = bool(rule and rule["status"] == "active")
+        channels = set(rule["channels"]) if enabled else set()
         name = str(n.get("entity_id", "monitoring_engine")).replace(".", "_")
         tag = "leak-listener-" + (incident or name)
         pid = "leak_listener_" + (incident or name)
         title, message = n["title"], n["message"]
+        if enabled and rule["prefix"]:
+            message = rule["prefix"] + " — " + message
         actions = [{"action": "URI", "title": "Open Leak Listener", "uri": PATH}]
         if n.get("critical") and incident:
             actions += [
@@ -64,23 +78,24 @@ class Delivery:
                 {"action": "LEAK_LISTENER_LIGHTS:" + incident, "title": "Silence lights"},
                 {"action": "LEAK_LISTENER_SNOOZE:" + incident, "title": "Remind me later"},
             ]
+        # HA persistent safety record remains active regardless of rule state.
         jobs = [self.call("persistent_notification", "create", {
             "notification_id": pid, "title": title, "message": message + f"\n\n[Open Leak Listener]({PATH})"})]
-        for service in cfg.get("phone", []):
+        for service in cfg.get("phone", []) if "phone" in channels else []:
             data = {"url": PATH, "tag": tag, "actions": actions}
             if n.get("critical"):
                 data["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
             jobs.append(self.call("notify", service, {"title": title, "message": message, "data": data}))
-        for service in cfg.get("tablet", []):
-            if service not in cfg.get("phone", []):
+        for service in cfg.get("tablet", []) if "tablet" in channels else []:
+            if "phone" not in channels or service not in cfg.get("phone", []):
                 jobs.append(self.call("notify", service, {"title": title, "message": message,
                     "data": {"clickAction": PATH, "url": PATH, "tag": tag, "actions": actions}}))
-        for service in cfg.get("text", []):
+        for service in cfg.get("text", []) if "text" in channels else []:
             jobs.append(self.call("notify", service, {"message": message}))
-        if kind in {"leak", "reminder", "restart", "dry", "test"}:
+        if "voice" in channels and kind in {"leak", "reminder", "restart", "dry", "test"}:
             for service in cfg.get("voice", []):
                 jobs.append(self.call("notify", service, {"message": message, "data": {"type": "announce"}}))
-        if cfg.get("flash_enabled") and cfg.get("lights") and kind in {"leak","reminder","restart"} and n.get("flash_allowed"):
+        if "lights" in channels and cfg.get("flash_enabled") and cfg.get("lights") and kind in {"leak","reminder","restart"} and n.get("flash_allowed"):
             # Check current state again in case acknowledgment arrived after event emission.
             status = self.hass.states.get(STATUS)
             active = status.attributes.get("active_incidents", {}) if status else {}
@@ -95,7 +110,7 @@ class Delivery:
         if bad == self.watchdog_warned:
             return
         self.watchdog_warned = bad
-        await self.deliver({"kind": "health" if bad else "health_clear", "entity_id": "monitoring_engine",
+        await self.deliver({"kind": "health" if bad else "health_clear", "rule_id": "watchdog", "entity_id": "monitoring_engine",
             "title": "Leak Listener monitoring engine offline" if bad else "Leak Listener monitoring engine reporting",
             "message": "Protection may be impaired. Check Home Assistant and sensors." if bad else "The monitor is reporting again; verify sensor health.",
             "critical": False, "flash_allowed": False})
