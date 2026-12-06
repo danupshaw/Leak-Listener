@@ -97,6 +97,7 @@ class Monitor:
         self.photos = None
         self.archive = History(hass.config.path(".storage", "leak_listener_history.sqlite3"))
         self.archive_ready = False
+        self.button_unsub = None
 
     async def load(self):
         stored = await self.store.async_load()
@@ -105,6 +106,7 @@ class Monitor:
         self.startup_recheck = set(self.data["incidents"])
         self.config.update(self.data.get("settings", {}))
         self.data.setdefault("hidden_sensors", [])
+        self.data.setdefault("button_controls", {"snooze_entity": "", "snooze_event": "", "ack_entity": "", "ack_event": "", "minutes": 15})
         try:
             await self.hass.async_add_executor_job(self.archive.initialize)
             await self.hass.async_add_executor_job(self.archive.append, self.data["history"])
@@ -119,6 +121,7 @@ class Monitor:
         for action in ("acknowledge", "silence_lights", "retire_incident", "resume_incident"):
             self.hass.services.async_register(DOMAIN, action, self.command, schema=incident_schema)
         self.hass.services.async_register(DOMAIN, "snooze", self.command, schema=incident_schema.extend({vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440))}))
+        self.hass.services.async_register(DOMAIN, "control_active_alarms", self.button_service, schema=vol.Schema({vol.Required("operation"): vol.In(["snooze", "acknowledge"]), vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440))}))
         self.hass.services.async_register(DOMAIN, "start_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "cancel_test", self.command, schema=entity_schema)
         self.hass.services.async_register(DOMAIN, "test_notification", self.command, schema=vol.Schema({}))
@@ -137,6 +140,7 @@ class Monitor:
     @callback
     def start(self, event):
         self.running = True
+        self.bind_buttons()
         for event_type in ("entity_registry_updated", "device_registry_updated", "area_registry_updated"):
             self.unsubs.append(self.hass.bus.async_listen(event_type, self.changed))
         self.start_task = self.hass.async_create_task(self.scan(restarting=True))
@@ -144,6 +148,9 @@ class Monitor:
 
     async def stop(self):
         self.running = False
+        if self.button_unsub:
+            self.button_unsub()
+            self.button_unsub = None
         for unsub in self.unsubs:
             unsub()
         self.unsubs.clear()
@@ -155,9 +162,69 @@ class Monitor:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
         for service in ("acknowledge", "silence_lights", "snooze", "retire_incident",
-                        "start_test", "cancel_test", "test_notification", "configure", "resume_incident"):
+                        "start_test", "cancel_test", "test_notification", "configure", "resume_incident", "control_active_alarms"):
             self.hass.services.async_remove(DOMAIN, service)
         self.hass.states.async_remove(STATUS)
+
+    @callback
+    def bind_buttons(self):
+        if self.button_unsub:
+            self.button_unsub()
+            self.button_unsub = None
+        cfg = self.data["button_controls"]
+        entities = list({cfg.get(k) for k in ("snooze_entity", "ack_entity")} - {None, ""})
+        if self.running and entities:
+            self.button_unsub = async_track_state_change_event(self.hass, entities, self.button_pressed)
+
+    @callback
+    def button_pressed(self, event):
+        old = event.data.get("old_state")
+        new = event.data.get("new_state")
+        if not new or (old and old.state == new.state) or new.state in BAD or new.attributes.get("restored"):
+            return
+        # Event entities use timestamps; ignore restored or stale events.
+        try:
+            from homeassistant.util.dt import parse_datetime
+            timestamp = parse_datetime(new.state)
+            if timestamp is None or abs(time.time() - timestamp.timestamp()) > 10:
+                return
+        except (ValueError, TypeError):
+            return
+        cfg = self.data["button_controls"]
+        event_type = new.attributes.get("event_type")
+        if new.entity_id == cfg.get("ack_entity") and event_type == cfg.get("ack_event"):
+            operation = "acknowledge"
+        elif new.entity_id == cfg.get("snooze_entity") and event_type == cfg.get("snooze_event"):
+            operation = "snooze"
+        else:
+            return
+        # Snapshot IDs at press time; never suppress a future incident.
+        ids = {eid: inc["id"] for eid, inc in self.data["incidents"].items() if not inc.get("acknowledged")}
+        self.hass.async_create_task(self.apply_button(operation, cfg["minutes"], ids))
+
+    async def button_service(self, call):
+        ids = {eid: inc["id"] for eid, inc in self.data["incidents"].items() if not inc.get("acknowledged")}
+        await self.apply_button(call.data["operation"], call.data.get("minutes", self.data["button_controls"]["minutes"]), ids)
+
+    async def apply_button(self, operation, minutes, ids):
+        async with self.lock:
+            now = time.time()
+            count = 0
+            for eid, incident_id in ids.items():
+                inc = self.data["incidents"].get(eid)
+                if not inc or inc["id"] != incident_id or inc.get("acknowledged"):
+                    continue
+                if operation == "acknowledge":
+                    inc["acknowledged"] = True
+                    inc["lights_muted"] = True
+                else:
+                    inc["snooze_until"] = now + minutes * 60
+                row = self.rows.get(eid) or {"entity_id": eid, "name": inc["name"], "area": inc["area"]}
+                self.log(operation, row, now, "Physical button / active alarms" + (f"; {minutes} minutes" if operation == "snooze" else ""))
+                count += 1
+            if count:
+                await self.save()
+                self.publish()
 
     @callback
     def changed(self, event):
@@ -448,6 +515,7 @@ class Monitor:
             "sensors": rows, "active_incidents": active,
             "history": self.data["history"][:100], "archive_ready": self.archive_ready,
             "hidden_sensors": self.data.get("hidden_sensors", []),
+            "button_controls": self.data.get("button_controls", {}),
             "entry_id": self.delivery.entry.entry_id if self.delivery else None,
             "battery_threshold": self.config["battery_threshold"],
             "reminder_minutes": self.config["reminder_minutes"], "offline_minutes": self.config["offline_minutes"],
