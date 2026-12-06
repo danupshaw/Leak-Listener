@@ -1,5 +1,6 @@
 """Authenticated dashboard management commands."""
 import asyncio
+from . import buttons
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
@@ -131,6 +132,19 @@ async def rule_test(hass, connection, msg):
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_test", str(err))
 
+@websocket_api.websocket_command({vol.Required("type"): "leak_listener/buttons/list"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def buttons_list(hass, connection, msg):
+    if not monitor_or_error(hass, connection, msg):
+        return
+    try:
+        result = await buttons.choices(hass)
+    except Exception as err:
+        connection.send_error(msg["id"], "button_discovery_failed", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
 @websocket_api.websocket_command({vol.Required("type"): "leak_listener/buttons/configure",
     vol.Required("snooze_entity"): str, vol.Required("snooze_event"): str,
     vol.Required("ack_entity"): str, vol.Required("ack_event"): str,
@@ -142,13 +156,20 @@ async def buttons_configure(hass, connection, msg):
     if not monitor:
         return
     cfg = {k: msg[k] for k in ("snooze_entity","snooze_event","ack_entity","ack_event","minutes")}
+    native = {}
+    if any(cfg[role+"_entity"].startswith("device:") for role in ("snooze","ack")):
+        try:
+            native = {r["id"]: {p["id"] for p in r["presses"]} for r in await buttons.choices(hass) if r["id"].startswith("device:")}
+        except Exception as err:
+            connection.send_error(msg["id"], "button_discovery_failed", str(err))
+            return
     for role in ("snooze","ack"):
         eid, event_type = cfg[role+"_entity"], cfg[role+"_event"]
         if not eid and not event_type:
             continue
-        state = hass.states.get(eid)
-        if not eid.startswith("event.") or not state or event_type not in state.attributes.get("event_types", []):
-            connection.send_error(msg["id"], "invalid_button", "Choose an existing event entity and supported press type")
+        state = hass.states.get(eid) if eid.startswith("event.") else None
+        if not (event_type in native.get(eid, set()) if eid.startswith("device:") else state and event_type in state.attributes.get("event_types", [])):
+            connection.send_error(msg["id"], "invalid_button", "Choose an existing button and supported press type")
             return
     if cfg["snooze_entity"] and (cfg["snooze_entity"],cfg["snooze_event"]) == (cfg["ack_entity"],cfg["ack_event"]):
         connection.send_error(msg["id"], "duplicate_button", "Choose distinct presses for snooze and acknowledge")
@@ -156,14 +177,15 @@ async def buttons_configure(hass, connection, msg):
     async with monitor.lock:
         monitor.data["button_controls"] = cfg
         monitor.bind_buttons()
+        await monitor.bind_native_buttons()
         await monitor.save()
         monitor.publish()
-    connection.send_result(msg["id"])
+    connection.send_result(msg["id"], {"errors": monitor.button_binding_errors})
 
 @callback
 def register(hass):
     if hass.data.get("leak_listener_control_registered"):
         return
-    for handler in (rule_change, photo_get, photo_change, selection_change, history_page, rule_test, buttons_configure):
+    for handler in (rule_change, photo_get, photo_change, selection_change, history_page, rule_test, buttons_list, buttons_configure):
         websocket_api.async_register_command(hass, handler)
     hass.data["leak_listener_control_registered"] = True
