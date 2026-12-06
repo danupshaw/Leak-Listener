@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — development candidate
+- Official blue otter integration brand icon and dashboard header; alternate outline and retro icons preserved in assets.
+- Explicit timed-pause description and duration; separate from per-incident snooze and reminder interval.
+- Test individual automation delivery routes with labeled notifications and service-call outcomes. Manual tests can run paused rules, never create real incidents, and flash lights only after explicit confirmation.
+- Optional physical alarm button settings: separate event-entity press bindings, configurable snooze duration, and a native HA action for other Zigbee device triggers. Only incidents active at press time are affected.
+- Added isolated tests for delivery and incident scope; live testing pending.
+
 ## 0.5.0 — development candidate
 - Individually colored automation icons matching the design preview.
 - Notification destinations card with icons, actual configured friendly names, a full-width configuration link, and no duplicate raw heading or wrapper.
