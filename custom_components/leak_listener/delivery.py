@@ -77,7 +77,7 @@ class Delivery:
         if n.get("critical") and incident:
             # Android shows at most three actions. The notification body still opens the panel.
             status = self.hass.states.get(STATUS)
-            minutes = status.attributes.get("reminder_minutes", 5) if status else 5
+            minutes = status.attributes.get("snooze_minutes", 15) if status else 15
             actions = [
                 {"action": "LEAK_LISTENER_ACK:" + incident, "title": "Acknowledge"},
                 {"action": "LEAK_LISTENER_SNOOZE:" + incident, "title": f"Snooze {minutes} min"},
