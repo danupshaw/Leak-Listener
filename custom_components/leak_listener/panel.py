@@ -4,7 +4,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 
 PATH = "leak-listener"
-STATIC = "/leak_listener_static_030"
+STATIC = "/leak_listener_static_040"
 MARKER = "leak_listener_static_registered"
 
 async def register(hass):
