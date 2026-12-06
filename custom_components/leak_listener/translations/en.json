@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Leak Listener",
+        "description": "Select your notification services. All enabled moisture sensors are discovered automatically. Persistent Home Assistant notifications are always enabled. Select iPhone services for critical alerts, tablet services for standard notifications, text services for backup messages and Alexa services for voice announcements. Flashing is optional and off by default. Test delivery after setup.",
+        "data": {
+          "phone": "Critical mobile push (iPhone)",
+          "tablet": "Standard mobile/tablet push",
+          "text": "Backup text notification",
+          "voice": "Alexa announcement services",
+          "lights": "Optional flash lights",
+          "flash_enabled": "Enable short light flashes"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Leak Listener is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notification channels",
+        "description": "Change notification targets and optional flashing. Leave a channel empty to disable it. Persistent Home Assistant alerts remain enabled.",
+        "data": {
+          "phone": "Critical mobile push (iPhone)",
+          "tablet": "Standard mobile/tablet push",
+          "text": "Backup text notification",
+          "voice": "Alexa announcement services",
+          "lights": "Optional flash lights",
+          "flash_enabled": "Enable short light flashes"
+        }
+      }
+    }
+  }
+}
