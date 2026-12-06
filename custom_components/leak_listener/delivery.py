@@ -74,22 +74,26 @@ class Delivery:
             message = rule["prefix"] + " — " + message
         actions = [{"action": "URI", "title": "Open Leak Listener", "uri": PATH}]
         if n.get("critical") and incident:
-            actions += [
+            # Android shows at most three actions. The notification body still opens the panel.
+            status = self.hass.states.get(STATUS)
+            minutes = status.attributes.get("reminder_minutes", 5) if status else 5
+            actions = [
                 {"action": "LEAK_LISTENER_ACK:" + incident, "title": "Acknowledge"},
+                {"action": "LEAK_LISTENER_SNOOZE:" + incident, "title": f"Snooze {minutes} min"},
                 {"action": "LEAK_LISTENER_LIGHTS:" + incident, "title": "Silence lights"},
-                {"action": "LEAK_LISTENER_SNOOZE:" + incident, "title": "Remind me later"},
             ]
         # HA persistent safety record remains active regardless of rule state.
         jobs = [self.call("persistent_notification", "create", {
             "notification_id": pid, "title": title, "message": message + f"\n\n[Open Leak Listener]({PATH})"})]
+        mobile_message = message + ("\n\nExpand this notification to acknowledge, snooze or silence lights." if n.get("critical") and incident else "")
         for service in cfg.get("phone", []) if "phone" in channels else []:
-            data = {"url": PATH, "tag": tag, "actions": actions}
+            data = {"url": PATH, "clickAction": PATH, "tag": tag, "actions": actions}
             if n.get("critical"):
                 data["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
-            jobs.append(self.call("notify", service, {"title": title, "message": message, "data": data}))
+            jobs.append(self.call("notify", service, {"title": title, "message": mobile_message, "data": data}))
         for service in cfg.get("tablet", []) if "tablet" in channels else []:
             if "phone" not in channels or service not in cfg.get("phone", []):
-                jobs.append(self.call("notify", service, {"title": title, "message": message,
+                jobs.append(self.call("notify", service, {"title": title, "message": mobile_message,
                     "data": {"clickAction": PATH, "url": PATH, "tag": tag, "actions": actions}}))
         for service in cfg.get("text", []) if "text" in channels else []:
             jobs.append(self.call("notify", service, {"message": message}))
