@@ -8,6 +8,8 @@ A water-leak monitoring dashboard and automation for Home Assistant that automat
 
 **Current release: v1.0.0 — owner-accepted major release.** Complete installation-specific acceptance tests before relying on the monitor; keep independent physical leak alarms in place.
 
+> ⚠️ **Important:** This is an independently maintained community project provided without warranty or guaranteed support. Install and use it at your own risk. Please review the Disclaimer, Warranty, and Support section before proceeding.
+
 ## Features
 
 - Automatically discovers enabled moisture-class binary sensors and their same-device battery sensors.
@@ -68,3 +70,42 @@ Preferred path: [Marketplace GUI installation](MARKETPLACE.md). The private mast
 No external cloud API is required for the local monitoring engine; iPhone push, Alexa and backup text may rely on external delivery services. A complete HA/power/network failure cannot be reported by the HA-based watchdog. Actual sensor availability and telemetry depend on device integrations. No automatic water shutoff or Cottage Dash change is included.
 
 Public-release preparation: keep household-specific notification targets separate from the reusable integration and card. This private development repository currently includes household notify service IDs, so remove or replace those before making it public.
+
+## ⚠️ Disclaimer, Warranty, and Support
+
+This project is independently developed and maintained on a voluntary basis. It is made available to the community in the hope that others will find it useful.
+
+### No Warranty
+
+This software is provided **"as is" and "as available," without warranty of any kind, either express or implied.** No guarantees are made regarding its functionality, reliability, stability, security, compatibility, performance, or continued development.
+
+Installation and use of this software are entirely at your own risk.
+
+### User Responsibility
+
+By choosing to install or use this software, you assume responsibility for maintaining, troubleshooting, and recovering your own Home Assistant installation.
+
+Users are strongly encouraged to maintain current backups before installing, updating, or modifying this software.
+
+To the fullest extent permitted by applicable law, the developer assumes no responsibility or liability for data loss, system instability, configuration changes, service interruptions, incompatibilities, or other damages resulting from the installation, use, update, or removal of this software.
+
+### Support and Bug Reporting
+
+Bug reports, feature requests, constructive feedback, and community contributions are welcomed and encouraged. Please submit these through the repository's GitHub Issues section.
+
+While I genuinely want to help users resolve problems and improve the software, my availability to provide support is limited by my professional and personal commitments.
+
+Support is provided on a voluntary, best-effort basis. No guarantee is made regarding:
+
+- Responses to reported issues or support requests.
+- Timelines for investigating or resolving problems.
+- Availability of bug fixes or software updates.
+- Compatibility with future Home Assistant releases.
+- Continued maintenance or development.
+- The ability to repair or restore affected Home Assistant installations.
+
+Users should be prepared to independently troubleshoot and resolve problems that may arise.
+
+I appreciate your understanding, patience, and willingness to contribute to making this project better for everyone.
+
+— Dan Upshaw
