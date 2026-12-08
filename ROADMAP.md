@@ -16,10 +16,12 @@
 
 Outstanding installation-specific checks above remain open; the version promotion does not certify them as completed.
 
-## 1.1.0 — next minor release: distribution and documentation polish
+## 1.1.0 — next minor release: distribution, documentation and battery warning controls
 - [ ] Replace Marketplace's commit-hash version labels with actual semantic release versions matching the integration manifest (for example, 1.1.0). Investigate tagged GitHub releases and Marketplace's release selection/update behavior; publish matching tags/releases, preserve the existing installation and upgrade path, and verify installed and available version labels in the live Marketplace.
 - [ ] Rewrite README.md for ordinary Home Assistant users: clear introduction, benefits, feature overview, screenshots where available, concise GUI installation and upgrade instructions, configuration examples, safety limitations, troubleshooting and links to detailed documentation. Retain official original-quality otter artwork, use readable headings and spacing, and distinguish current features from historical changes.
 - [ ] Correct stale repository visibility and publication instructions after checking the actual distribution configuration; review legacy documentation for consistency.
+
+- [ ] Add per-sensor low-battery warning snoozes: a user-selected duration, a user-selected lower battery percentage (for example, snooze a warning at 17% until 10% or less), or whichever of time and percentage occurs first. Keep the measured battery level and low-battery status visible, show the active snooze and allow editing/canceling it. Persist snoozes across restarts; clear on verified battery recovery/replacement and resume warnings on expiration or threshold crossing if still low. Never suppress leak alarms, offline, stale-report, or other sensor failure alerts. Consider a configurable critical battery override (proposed 5%, not yet approved). Test independent sensor snoozes, equality and skipped threshold readings, unavailable battery readings, restart, expiry, and battery recovery; avoid duplicate notifications.
 
 These are the first priorities for the next minor release; no functional changes are implied by adding them here.
 
