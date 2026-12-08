@@ -1,0 +1,35 @@
+name: Publish versioned Marketplace release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'custom_components/leak_listener/manifest.json'
+      - '.github/workflows/publish.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: marketplace-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m compileall -q custom_components tests
+      - run: python3 -m unittest discover -s tests -v
+      - run: node --check custom_components/leak_listener/leak-listener.js
+      - run: python3 -m json.tool hacs.json > /dev/null
+      - name: Publish the exact manifest version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("custom_components/leak_listener/manifest.json"))["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Release $version already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$version" --target "$GITHUB_SHA" --title "Leak Listener $version" --notes "See CHANGELOG.md for release details." --latest

@@ -20,8 +20,12 @@ def evaluate(row, config, previous, snooze, now):
         if recovered:
             return None, snooze, "recovered" if previous and previous.get("last_alert") else None
         # Unknown charge is not evidence of replacement or recovery.
+        if ended and previous:
+            previous = {**previous, "last_alert": 0}
         return previous, snooze, None
     state = dict(previous or {"last_alert": 0, "critical": False})
+    if not critical:
+        state["critical"] = False
     if snooze:
         return state, snooze, None
     if ended or (critical and not state.get("critical")) or not state["last_alert"] or now-state["last_alert"] >= 86400:

@@ -48,3 +48,17 @@ class Battery(unittest.TestCase):
         self.assertEqual(battery.evaluate(self.row(17), self.cfg, None, None, 110)[2], "low")
         with self.assertRaises(ValueError):
             battery.make_snooze(self.row(17), self.cfg, 100, level=17)
+
+    def test_time_expires_during_unknown(self):
+        s = battery.make_snooze(self.row(17), self.cfg, 100, minutes=1)
+        prior = {"last_alert": 90, "critical": False}
+        state, snooze, reason = battery.evaluate(self.row(None), self.cfg, prior, s, 160)
+        self.assertIsNone(snooze)
+        self.assertIsNone(reason)
+        self.assertEqual(battery.evaluate(self.row(17), self.cfg, state, snooze, 170)[2], "low")
+    def test_critical_reentry(self):
+        state, _, reason = battery.evaluate(self.row(5), self.cfg, None, None, 100)
+        self.assertEqual(reason, "critical")
+        state, _, reason = battery.evaluate(self.row(7), self.cfg, state, None, 110)
+        self.assertIsNone(reason)
+        self.assertEqual(battery.evaluate(self.row(5), self.cfg, state, None, 120)[2], "critical")
