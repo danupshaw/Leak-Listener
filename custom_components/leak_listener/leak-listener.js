@@ -54,6 +54,22 @@ class LeakListenerCard extends HTMLElement {
     try { return await this._hass.callWS({type,...data}); }
     catch(err) { alert("Leak Listener: "+(err.message||err)); throw err; }
   }
+  openBatterySnooze(sensor,value) {
+    const dialog=this.el("dialog");dialog.style.cssText="max-width:min(420px,90vw);color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;padding:18px";
+    const prior=sensor.battery_snooze||{},mode=this.el("select"),duration=this.el("input"),level=this.el("input");
+    for(const [id,label] of [["time","For a period of time"],["level","Until battery reaches a level"],["either","Whichever happens first"]]){const option=this.el("option",label);option.value=id;if(id!=="time"&&value===null)option.disabled=true;mode.append(option);}
+    mode.value=prior.level!=null?(prior.until!=null?"either":"level"):"time";
+    duration.type="number";duration.min="1";duration.max="365";duration.step="1";duration.value=prior.until?Math.max(1,Math.ceil((prior.until-Date.now()/1000)/86400)):7;
+    level.type="number";level.min="0";level.max=String(Math.max(0,Math.ceil(value??0)-1));level.step="1";level.value=prior.level??Math.min(10,Number(level.max));
+    for(const input of [duration,level])input.style.cssText="width:85px;height:auto";
+    const timeRow=this.el("label","Duration (days)","compact-label"),levelRow=this.el("label","Notify again at (%)","compact-label");timeRow.append(duration);levelRow.append(level);
+    const refresh=()=>{timeRow.style.display=mode.value==="level"?"none":"flex";levelRow.style.display=mode.value==="time"?"none":"flex";};
+    mode.onchange=refresh;refresh();
+    dialog.append(this.el("h2","Snooze battery warning"),this.el("p",sensor.name+" — "+(value===null?"Unknown":value+"%")),mode,timeRow,levelRow,this.el("p","Leak alarms and offline warnings stay active. A configured critical battery threshold overrides the snooze.","muted small"));
+    const buttons=this.el("div",undefined,"compact-controls");
+    buttons.append(this.button("Save snooze",async()=>{const data={key:sensor.photo_key,operation:"snooze"};if(mode.value!=="level"){if(!duration.value||!duration.reportValidity())return;data.minutes=Number(duration.value)*1440;}if(mode.value!=="time"){if(!level.value||!level.reportValidity())return;data.level=Number(level.value);}try{await this.ws("leak_listener/battery/snooze",data);dialog.close();}catch(_){}}),this.button("Cancel",()=>dialog.close()));dialog.append(buttons);
+    dialog.addEventListener("close",()=>{dialog.remove();this.render();},{once:true});this.shadowRoot.append(dialog);dialog.showModal();
+  }
   async jpeg(file) {
     if (!file || file.size > 40*1024*1024) throw new Error("Choose a photo smaller than 40 MB.");
     const url=URL.createObjectURL(file);
@@ -405,36 +421,39 @@ class LeakListenerCard extends HTMLElement {
       card.append(this.el("p",shown.length+" of "+rows.length+" displayed","muted"));
     } else if (view==="batteries") {
       card.append(this.el("p","All monitored sensors, lowest battery first","muted"));
-      const batteries=rows.flatMap(r=>(r.batteries||[]).length?r.batteries.map(b=>({...b,name:r.name,area:r.area})):[{name:r.name,area:r.area,value:null}]).sort((x,y)=>(x.value??-1)-(y.value??-1));
-      // Use the already-installed battery-state-card when available. Fallback below
-      // remains usable without any third-party card and includes missing entities.
-      const ctor=customElements.get("battery-state-card");
-      if(ctor&&batteries.some(b=>b.entity_id)){
-        try {
-          const bc=document.createElement("battery-state-card");
-          bc.setConfig({type:"custom:battery-state-card",secondary_info:"{last_changed}",collapse:50,colors:{steps:["#ff0000","#ffff00","#00ff00"],gradient:true},entities:batteries.filter(b=>b.entity_id).map(b=>({entity:b.entity_id,name:b.name}))});
-          bc.hass=this._hass;card.append(bc);
-          for(const b of batteries.filter(b=>!b.entity_id))card.append(this.el("p",b.name+" — no battery percentage entity","warn"));
-          return;
-        } catch (_) {}
-      }
-      for(const b of batteries){
+      const ordered=[...rows].sort((x,y)=>Math.min(101,...x.batteries.map(b=>b.value??-1))-Math.min(101,...y.batteries.map(b=>b.value??-1)));
+      for(const sensor of ordered){
         const box=this.el("div",undefined,"item"),r=this.el("div",undefined,"row");
-        r.append(this.el("strong",b.name,"grow"),this.el("span",b.value===null?"Unknown":b.value+"%",b.value===null||b.value<a.battery_threshold?"warn":"good"));
+        const values=sensor.batteries.map(b=>b.value).filter(v=>v!==null);
+        const value=values.length?Math.min(...values):null;
+        r.append(this.el("strong",sensor.name,"grow"),this.el("span",value===null?"Unknown":value+"%",sensor.battery_warning==="critical"?"danger":sensor.battery_warning||value===null?"warn":"good"));
         box.append(r);
-        if(b.value!==null){const p=this.el("progress");p.max=100;p.value=b.value;if(b.value<a.battery_threshold)p.className="low";box.append(p);}
+        if(value!==null){const p=this.el("progress");p.max=100;p.value=value;if(sensor.battery_warning)p.className="low";box.append(p);}
+        if(sensor.batteries.length>1)for(const b of sensor.batteries)box.append(this.el("p",b.entity_id+" — "+(b.value===null?"Unknown":b.value+"%"),"muted small"));
+        const snooze=sensor.battery_snooze;
+        if(sensor.battery_warning==="critical")box.append(this.el("p","Critical battery — snooze unavailable while override is active.","danger small"));
+        if(snooze){
+          const parts=[];if(snooze.until!==null&&snooze.until!==undefined)parts.push("until "+this.format(snooze.until));if(snooze.level!==null&&snooze.level!==undefined)parts.push("at "+snooze.level+"% or lower");
+          box.append(this.el("p","Battery warning snoozed "+parts.join(" or ")+(parts.length>1?", whichever comes first":""),"muted small"));
+        }
+        if(this._hass.user?.is_admin){
+          const controls=this.el("div",undefined,"compact-controls");
+          if(sensor.battery_warning==="low")controls.append(this.button(snooze?"Edit battery snooze":"Snooze battery warning",()=>this.openBatterySnooze(sensor,value)));
+          if(snooze)controls.append(this.button("Resume warnings",async()=>{try{await this.ws("leak_listener/battery/snooze",{key:sensor.photo_key,operation:"resume"});}catch(_){}}));
+          box.append(controls);
+        }
         card.append(box);
       }
     } else if (view==="settings") {
       card.append(this.el("p","Monitoring thresholds are shared across devices and retained after restart.","muted"));
       const fields={};
-      for(const [key,label,min,max,step] of [["battery_threshold","Low battery (%)",0,100,1],["offline_minutes","Offline grace (minutes)",1,1440,1],["stale_hours","No sensor updates (hours; 0 disables)",0,720,1]]){
+      for(const [key,label,min,max,step] of [["battery_threshold","Low battery (%)",0,100,1],["critical_battery_threshold","Critical battery override (%; 0 disables)",0,100,1],["offline_minutes","Offline grace (minutes)",1,1440,1],["stale_hours","No sensor updates (hours; 0 disables)",0,720,1]]){
         const line=this.el("label",undefined,"row");
-        const input=this.el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a[key];input.style.width="75px";input.style.height="auto";fields[key]=input;
+        const input=this.el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a[key];input.style.width="75px";input.style.height="auto";fields[key]=input;input.disabled=!this._hass.user?.is_admin;
         line.append(this.el("span",label,"grow"),input);card.append(line);
       }
       card.append(this.el("p","Sensor updates are routine reports such as battery, temperature or moisture readings. A long gap may suggest a dead battery or lost connection; cached readings are not proof of a live sensor.","muted small"));
-      card.append(this.button("Save monitoring settings",()=>{const values={};for(const [key,input] of Object.entries(fields)){if(!input.checkValidity()||input.value===""){input.reportValidity();return;}values[key]=Number(input.value);}this.command("configure",values);}));
+      if(this._hass.user?.is_admin)card.append(this.button("Save monitoring settings",()=>{const values={};for(const [key,input] of Object.entries(fields)){if(!input.checkValidity()||input.value===""){input.reportValidity();return;}values[key]=Number(input.value);}this.command("configure",values);}));
 
       card.append(this.button("Send TEST notification to enabled channels",()=>this.command("test_notification")));
       card.append(this.el("h3","Physical sensor tests"));
@@ -495,7 +514,7 @@ class LeakListenerPanel extends HTMLElement {
     style.textContent=":host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color)}header{display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:2;padding:12px 16px;background:var(--app-header-background-color,var(--card-background-color));color:var(--app-header-text-color,var(--primary-text-color));box-shadow:0 1px 5px #0002}h1{font-size:20px;margin:0}nav{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;max-width:1600px;margin:auto}button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:9px 13px;cursor:pointer}button[aria-current=true]{background:var(--primary-color);color:var(--text-primary-color,#fff)}.body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;max-width:1600px;margin:auto;padding:0 16px 24px;align-items:start}a{color:var(--primary-color)}.settings-column{display:flex;flex-direction:column;gap:14px;min-width:0}.settings-column>leak-listener-card{min-width:0}";
     const header=document.createElement("header"),menu=document.createElement("button"),title=document.createElement("h1");
     menu.textContent="☰";menu.setAttribute("aria-label","Toggle sidebar");menu.onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
-    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/leak_listener_static_100/icon.png";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();header.append(menu,brand,title);
+    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/leak_listener_static_110/icon.png";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();header.append(menu,brand,title);
     const nav=document.createElement("nav"),body=document.createElement("main");body.className="body";
     this._nav=nav;this._body=body;root.append(style,header,nav,body);this._ready=true;this.show(this._page);
   }

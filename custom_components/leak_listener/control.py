@@ -1,6 +1,7 @@
 """Authenticated dashboard management commands."""
 import asyncio
-from . import buttons
+from . import buttons, battery
+import time
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
@@ -182,10 +183,43 @@ async def buttons_configure(hass, connection, msg):
         monitor.publish()
     connection.send_result(msg["id"], {"errors": monitor.button_binding_errors})
 
+@websocket_api.websocket_command({vol.Required("type"): "leak_listener/battery/snooze",
+    vol.Required("key"): str, vol.Required("operation"): vol.In(["snooze", "resume"]),
+    vol.Optional("minutes"): vol.All(int, vol.Range(min=1, max=525600)),
+    vol.Optional("level"): vol.All(int, vol.Range(min=0, max=99))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def battery_snooze(hass, connection, msg):
+    monitor = monitor_or_error(hass, connection, msg)
+    if not monitor:
+        return
+    key = msg["key"]
+    async with monitor.lock:
+        row = next((r for r in monitor.discover().values() if r["photo_key"] == key), None)
+        if not row:
+            connection.send_error(msg["id"], "not_found", "Sensor not found")
+            return
+        records = monitor.data.setdefault("battery_snoozes", {})
+        if msg["operation"] == "snooze":
+            try:
+                records[key] = battery.make_snooze(row, monitor.config, time.time(), msg.get("minutes"), msg.get("level"))
+            except ValueError as err:
+                connection.send_error(msg["id"], "invalid_snooze", str(err))
+                return
+            await monitor.save()
+            # Only remove the battery-specific persistent notice, never a leak or other fault.
+            await hass.services.async_call("persistent_notification", "dismiss",
+                {"notification_id": "leak_listener_battery_" + key.replace(".", "_")}, blocking=True)
+        elif records.pop(key, None) is not None:
+            monitor.data.setdefault("battery_health", {}).pop(key, None)
+            await monitor.save()
+        await monitor.scan_locked()
+    connection.send_result(msg["id"])
+
 @callback
 def register(hass):
     if hass.data.get("leak_listener_control_registered"):
         return
-    for handler in (rule_change, photo_get, photo_change, selection_change, history_page, rule_test, buttons_list, buttons_configure):
+    for handler in (rule_change, photo_get, photo_change, selection_change, history_page, rule_test, buttons_list, buttons_configure, battery_snooze):
         websocket_api.async_register_command(hass, handler)
     hass.data["leak_listener_control_registered"] = True

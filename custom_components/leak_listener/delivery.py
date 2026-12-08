@@ -67,7 +67,7 @@ class Delivery:
         manual_test = n.get("manual_test") is True
         enabled = bool(rule and rule["status"] != "deleted" and (manual_test or (rule["status"] == "active" and time.time() >= rule.get("snooze_until", 0))))
         channels = set(rule["channels"]) if enabled else set()
-        name = str(n.get("entity_id", "monitoring_engine")).replace(".", "_")
+        name = str(n.get("notification_key") or n.get("entity_id", "monitoring_engine")).replace(".", "_")
         tag = "leak-listener-" + (incident or name)
         pid = "leak_listener_" + (incident or name)
         title, message = n["title"], n["message"]

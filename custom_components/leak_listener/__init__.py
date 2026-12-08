@@ -17,7 +17,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError
 from .delivery import Delivery
-from . import panel, control, buttons
+from . import panel, control, buttons, battery
 from .photos import Photos
 from .history import History
 
@@ -37,7 +37,7 @@ CONFIG_SCHEMA = vol.Schema({
     })
 }, extra=vol.ALLOW_EXTRA)
 
-DEFAULT_CONFIG = {"battery_threshold": 20, "reminder_minutes": 5, "snooze_minutes": 15, "offline_minutes": 10,
+DEFAULT_CONFIG = {"battery_threshold": 20, "critical_battery_threshold": 5, "reminder_minutes": 5, "snooze_minutes": 15, "offline_minutes": 10,
                   "stale_hours": 48, "exclude": []}
 
 async def async_setup(hass, config):
@@ -79,7 +79,7 @@ async def async_unload_entry(hass, entry):
 class Monitor:
     def __init__(self, hass, config):
         self.hass = hass
-        self.config = dict(config)
+        self.config = {**DEFAULT_CONFIG, **config}
         self.store = Store(hass, 1, DOMAIN)
         self.lock = asyncio.Lock()
         self.data = {"incidents": {}, "health": {}, "tests": {}, "pending": {}, "history": [], "known": {}, "settings": {}}
@@ -110,6 +110,8 @@ class Monitor:
         self.startup_recheck = set(self.data["incidents"])
         self.config.update(self.data.get("settings", {}))
         self.data.setdefault("hidden_sensors", [])
+        self.data.setdefault("battery_snoozes", {})
+        self.data.setdefault("battery_health", {})
         self.data.setdefault("button_controls", {"snooze_entity": "", "snooze_event": "", "ack_entity": "", "ack_event": "", "minutes": 15})
         try:
             await self.hass.async_add_executor_job(self.archive.initialize)
@@ -131,6 +133,7 @@ class Monitor:
         self.hass.services.async_register(DOMAIN, "test_notification", self.command, schema=vol.Schema({}))
         self.hass.services.async_register(DOMAIN, "configure", self.command, schema=vol.Schema({
             vol.Optional("battery_threshold"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)),
+            vol.Optional("critical_battery_threshold"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)),
             vol.Optional("reminder_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
             vol.Optional("snooze_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
             vol.Optional("offline_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1,max=1440)),
@@ -414,6 +417,8 @@ class Monitor:
             self.watched = watch
         incidents = self.data["incidents"]
         health = self.data["health"]
+        battery_health = self.data.setdefault("battery_health", {})
+        snoozes = self.data.setdefault("battery_snoozes", {})
         pending = self.data["pending"]
         changed = False
         # Missing or disabled coverage is not proof of a dry sensor.
@@ -439,6 +444,11 @@ class Monitor:
         for eid in set(pending) - set(rows):
             del pending[eid]
             changed = True
+        keys = {r["photo_key"] for r in rows.values()}
+        for records in (battery_health, snoozes):
+            for key in set(records) - keys:
+                del records[key]
+                changed = True
         # Consume exact captured state edges in order before examining current states.
         edges, self.edges = self.edges, []
         for eid, state, observed_at in edges:
@@ -448,9 +458,38 @@ class Monitor:
             state = row["state"]
             changed = self.process_incident(eid, row, state, now, events, restarting) or changed
 
+            key = row["photo_key"]
+            # Split old combined records without discarding their notification cadence.
+            legacy = health.get(eid)
+            if legacy and "low battery" in legacy["issue"].split(", "):
+                battery_health.setdefault(key, {"last_alert": legacy["last_alert"], "critical": False})
+                remaining = [i for i in legacy["issue"].split(", ") if i != "low battery"]
+                if remaining:
+                    legacy["issue"] = ", ".join(remaining)
+                else:
+                    del health[eid]
+                changed = True
+            before, old_snooze = battery_health.get(key), snoozes.get(key)
+            after, next_snooze, reason = battery.evaluate(row, self.config, before, old_snooze, now)
+            for records, old, new in ((battery_health, before, after), (snoozes, old_snooze, next_snooze)):
+                if old != new:
+                    if new is None:
+                        records.pop(key, None)
+                    else:
+                        records[key] = new
+                    changed = True
+            if reason:
+                kind = "health_clear" if reason == "recovered" else "health"
+                detail = {"recovered": "Battery warning cleared; battery level recovered.",
+                          "critical": "Critical battery level — snooze overridden. Replace battery promptly.",
+                          "low": "Low battery — check or replace battery."}[reason]
+                notice = self.event(kind, row, now, detail=detail)
+                notice["notification_key"] = "battery_" + key
+                if reason == "critical":
+                    notice["title"] = "Leak sensor critical battery"
+                events.append(notice)
+                self.log(kind, row, now, detail)
             issue = []
-            if row["low_flag"] or any(b["value"] is not None and b["value"] < self.config["battery_threshold"] for b in row["batteries"]):
-                issue.append("low battery")
             if row["batteries"] and all(b["value"] is None for b in row["batteries"]):
                 issue.append("battery unavailable")
             if not row["batteries"]:
@@ -467,7 +506,7 @@ class Monitor:
                     previous = {"issue": signature, "since": now, "last_alert": 0}
                     health[eid] = previous
                     changed = True
-                delay = 0 if "low battery" in issue else self.config["offline_minutes"]*60
+                delay = self.config["offline_minutes"]*60
                 if now-previous["since"] >= delay and (previous["last_alert"] == 0 or now-previous["last_alert"] >= 86400):
                     events.append(self.event("health", row, now, detail=signature))
                     self.log("health", row, now, signature)
@@ -553,7 +592,13 @@ class Monitor:
         for eid, row in self.rows.items():
             item = {k:v for k,v in row.items() if k != "watch"}
             item["incident"] = self.data["incidents"].get(eid)
-            item["health"] = self.data["health"].get(eid, {}).get("issue", "")
+            values = [b["value"] for b in row["batteries"] if b["value"] is not None]
+            critical_at = self.config.get("critical_battery_threshold", 5)
+            critical = bool(critical_at and values and min(values) <= critical_at)
+            low = critical or row["low_flag"] or bool(values and min(values) < self.config["battery_threshold"])
+            item["battery_warning"] = "critical" if critical else "low" if low else ""
+            item["battery_snooze"] = self.data.get("battery_snoozes", {}).get(row["photo_key"])
+            item["health"] = ", ".join(filter(None, ["critical battery" if critical else "low battery" if low else "", self.data["health"].get(eid, {}).get("issue", "")]))
             item["last_test"] = self.data["tests"].get(eid)
             item["test_pending"] = self.data["pending"].get(eid)
             item["photo_version"] = self.photos.version(row["photo_key"]) if self.photos else None
@@ -568,6 +613,7 @@ class Monitor:
             "button_binding_errors": self.button_binding_errors,
             "entry_id": self.delivery.entry.entry_id if self.delivery else None,
             "battery_threshold": self.config["battery_threshold"],
+            "critical_battery_threshold": self.config.get("critical_battery_threshold", 5),
             "reminder_minutes": self.config["reminder_minutes"], "snooze_minutes": self.config.get("snooze_minutes", 15), "offline_minutes": self.config["offline_minutes"],
             "stale_hours": self.config["stale_hours"],
             "rules": self.delivery.rules.snapshot() if self.delivery else [],

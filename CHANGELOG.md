@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — battery warning controls and documentation
+- Per-sensor persistent battery warning snoozes: time, level, or first of either.
+- Configurable critical battery override (default 5%; 0 disables it).
+- Independent battery and other health notification tracking, while preserving existing leak incident handling.
+- Native battery list with snooze controls and clear status; original icons unchanged.
+- Simplified user-facing README; preserved warranty and support disclaimer.
+
 ## 1.0.0 — first major release
 - Owner accepts the polished 0.7.3 build for major release; no functional changes.
 - Update Marketplace manifest and versioned frontend cache path.
