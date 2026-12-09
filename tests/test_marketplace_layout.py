@@ -44,7 +44,7 @@ class Layout(unittest.TestCase):
                     "assets/icon-retro.png": "6c749dbcc0bbed1cfadc6b89e2f96cd548aedd8e"}
         for path, digest in expected.items():
             data = (ROOT / path).read_bytes()
-            blob = b"blob " + str(len(data)).encode() + b"\\0" + data
+            blob = b"blob " + str(len(data)).encode() + bytes([0]) + data
             self.assertEqual(hashlib.sha1(blob).hexdigest(), digest, path)
 
     def test_no_household_services_bundled(self):
