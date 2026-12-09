@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 — User-facing wording polish
+- Clearer, more helpful instructions for sensor location photos and local storage.
+- Dashboard wording focuses on everyday Home Assistant users and uses the current navigation labels.
+- No changes to appearance, monitoring, alerts, or saved data.
+
 ## 1.2.1 — Visual hierarchy and collapsible alerts
 - Expand or collapse Notification destinations, Alarm timing and Alert automation manager independently, just like Settings.
 - Clearer separation between the page, section panels and individual sensor cards in Aqua Modern and Slate Professional.

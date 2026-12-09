@@ -33,8 +33,8 @@ class Layout(unittest.TestCase):
                        'aria-pressed', 'nav.primary-nav', 'env(safe-area-inset-top',
                        '["selection","photos"]', '["settings","history"]'):
             self.assertIn(marker, js)
-        self.assertIn('leak_listener_static_121', (COMPONENT / "panel.py").read_text())
-        self.assertIn('leak_listener_static_121', js)
+        self.assertIn('leak_listener_static_122', (COMPONENT / "panel.py").read_text())
+        self.assertIn('leak_listener_static_122', js)
 
     def test_collapsible_alerts_and_surface_hierarchy(self):
         import re
@@ -50,6 +50,12 @@ class Layout(unittest.TestCase):
             css = re.search(r':host\(\[data-theme=' + theme + r'\]\)\{([^}]+)\}', js).group(1)
             values = dict(re.findall(r'(--[\w-]+):([^;]+)', css))
             self.assertEqual(len({values[key] for key in ("--primary-background-color", "--ll-section-surface", "--ll-item-surface")}), 3)
+
+    def test_user_facing_dashboard_copy(self):
+        js = (COMPONENT / "leak-listener.js").read_text()
+        self.assertNotIn("github", js.lower())
+        self.assertIn("Photos are stored locally in Home Assistant.", js)
+        self.assertIn("Alarm timing is in Alerts or Settings.", js)
 
     def test_protected_icon_blobs(self):
         import hashlib

@@ -1,5 +1,5 @@
 /* Leak Listener 1.2.0 UI. All text is inserted as textContent. */
-const LL_VERSION="1.2.1";
+const LL_VERSION="1.2.2";
 const LL_PREFS="leak-listener-appearance";
 const LL_TITLES={overview:"Water leak protection",selection:"Sensor selection",batteries:"Water leak sensor batteries",settings:"Monitoring settings",testing:"Sensor testing",history:"Long-term event history",recent:"Recent events",destinations:"Notification destinations",buttons:"Physical alarm buttons",timing:"Alarm timing",automations:"Alert automation manager",photos:"Sensor location photos"};
 function llPreferences(){
@@ -260,7 +260,7 @@ class LeakListenerCard extends HTMLElement {
     }
     if(this._hass.user?.is_admin)card.append(this.button("Save alarm timing",()=>{const values={};for(const [key,input] of Object.entries(fields)){if(!input.value||!input.checkValidity()){input.reportValidity();return;}values[key]=Number(input.value);}this.command("configure",values);}));
     card.append(this.el("p","The default snooze is preselected in incident controls and used by phone/tablet notification actions. Physical buttons have their own snooze duration in Settings & History.","muted small"));
-    if(!Object.keys(a.active_incidents||{}).length)card.append(this.el("p","No active leak alarms. Acknowledge and Snooze will appear on Overview and Automations when water is detected.","muted small"));
+    if(!Object.keys(a.active_incidents||{}).length)card.append(this.el("p","No active leak alarms. Acknowledge and Snooze will appear on Overview and Alerts when water is detected.","muted small"));
   }
   recent(card,a) {
     const rows=(a.history||[]).slice(0,8);
@@ -402,9 +402,9 @@ button,select{max-width:100%;box-sizing:border-box;font-size:13px;padding:6px 10
       card.append(this.el("h3",summary,allActive.length||!rows.length?"danger":health.length||rows.some(r=>!["on","off"].includes(r.state))?"warn":"good"));
       card.append(this.el("p",rows.length+" monitored · "+shown.length+" selected for display · "+health.length+" health warning(s)","muted"));
       const disabled=(a.rules||[]).filter(r=>r.status!=="active"||(r.snooze_until||0)>Date.now()/1000);
-      if(disabled.length)card.append(this.el("p",disabled.length+" alert rule(s) paused, snoozed or deleted — check Automations.","warn"));
+      if(disabled.length)card.append(this.el("p",disabled.length+" alert rule(s) paused, snoozed or deleted — check Alerts.","warn"));
       if(allActive.length)card.append(this.el("p","Acknowledge an incident below to stop its repeated alarms. Snooze temporarily; neither action marks a wet sensor dry.","muted"));
-      else card.append(this.el("p","No active alarms. Acknowledge and Snooze appear here when a sensor detects water. Alarm timing is in Automations or Settings & History.","muted small"));
+      else card.append(this.el("p","No active alarms. Acknowledge and Snooze appear here when a sensor detects water. Alarm timing is in Alerts or Settings.","muted small"));
       for (const [eid,inc] of allActive) {
         const r = rows.find(x=>x.entity_id===eid);
         const box = this.el("div",undefined,"item wet");
@@ -501,7 +501,7 @@ button,select{max-width:100%;box-sizing:border-box;font-size:13px;padding:6px 10
     } else if(view==="automations"){
       this.rules(card,a);
     } else if(view==="photos"){
-      card.append(this.el("p","Add a photo of each sensor in its actual location. Click any thumbnail to enlarge. Photos stay in your Home Assistant storage, not GitHub.","muted"));
+      card.append(this.el("p","Add a photo of each sensor in its actual location so it is easier to find. Select any photo to enlarge it. Photos are stored locally in Home Assistant.","muted"));
       const gallery=this.el("div",undefined,"photo-grid");
       for(const r of rows){const item=this.el("div",undefined,"item");item.append(this.el("strong",r.name),this.el("p",r.area,"muted small"));this.photo(r,item,true);gallery.append(item);}card.append(gallery);
     } else if(view==="timing"){
@@ -556,7 +556,7 @@ nav{display:flex;gap:6px;max-width:1600px;margin:auto;padding:8px 12px;box-sizin
 `;
     const header=document.createElement("header"),menu=document.createElement("button"),title=document.createElement("h1");
     menu.textContent="☰";menu.setAttribute("aria-label","Toggle sidebar");menu.onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
-    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/leak_listener_static_121/icon.png";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();const version=document.createElement("small");version.textContent="v"+LL_VERSION;header.append(menu,brand,title,version);
+    title.textContent="Leak Listener";const brand=document.createElement("img");brand.src="/leak_listener_static_122/icon.png";brand.alt="";brand.style.cssText="width:38px;height:38px;object-fit:contain;border-radius:8px";brand.onerror=()=>brand.remove();const version=document.createElement("small");version.textContent="v"+LL_VERSION;header.append(menu,brand,title,version);
     const nav=document.createElement("nav"),sub=document.createElement("nav"),body=document.createElement("main");nav.className="primary-nav";nav.setAttribute("aria-label","Leak Listener navigation");sub.className="subnav";sub.setAttribute("aria-label","Section navigation");body.className="body";
     this._nav=nav;this._sub=sub;this._body=body;root.append(style,header,nav,sub,body);this._ready=true;this.applyAppearance();this.show(this._page);
   }

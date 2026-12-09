@@ -2,6 +2,8 @@
 
 **Protected branding:** Never change, regenerate, crop, compress, rename, or replace the main repository or integration icon without Dan Upshaw's explicit permission. Keep all approved artwork intact. Verify the icon Git blob hashes before release. Publish concise, version-specific GitHub Release notes suitable for the Home Assistant Settings → Updates dialog.
 
+**User-facing language:** Write dashboard labels, explanations, dialogs and notifications for ordinary Home Assistant users, not for the developer or a particular household. Do not mention source repositories, GitHub, development internals or private installation details in the dashboard. Retain necessary installation, support and documentation links in the manifest and external documentation. Review copy against the current navigation before release.
+
 Apply this checklist to every update distributed to users, including hotfixes. Record the results in the release issue, pull request or GitHub Release notes.
 
 1. Choose one release number (X.Y.Z). Synchronize the integration manifest, dashboard version shown to users, distribution metadata, and bundled assets wherever the project declares a version. Check the built package as well as the source. Keep storage schema versions independent of release numbers.
