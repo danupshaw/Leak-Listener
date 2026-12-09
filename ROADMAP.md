@@ -25,6 +25,14 @@ Outstanding installation-specific checks above remain open; the version promotio
 
 Live acceptance testing, Marketplace semantic version verification, and screenshots remain open.
 
+## Next UI refinement release (version to be confirmed)
+- [ ] Separate Testing & monitoring into independent Sensor testing and Monitoring settings cards/sections; preserve recent events placement and existing behavior.
+- [ ] Mobile-first responsive layout: compact navigation, sensible card widths, wrapping, accessible touch targets and no horizontal overflow; test phone, tablet and desktop.
+- [ ] Compress battery rows and gauges; align sensor name, actual battery percentage and warning/snooze state, with compact actions that remain accessible.
+- [ ] Refine battery snooze dialog: compact dropdown, aligned fields, reduced empty space, responsive sizing, accessible labels and focus.
+- [ ] Evaluate visual design concepts before implementation; preserve original mascot, HA theme compatibility, legible warning/critical states, settings and history.
+- [ ] Verify the chosen interface on actual mobile and desktop clients, including long names, unknown battery readings and critical override states.
+
 ## Future (optional)
 - Native HA automation creation/editing bridge for users wanting the standard automation editor; current event-based custom automation extension remains available.
 - Optional smart water shutoff valve with plumbing/roof classification, confirmation, manual override and valve position verification.
