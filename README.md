@@ -6,7 +6,7 @@
 
 Leak Listener brings your water leak sensors, battery health, alerts and incident history together in one place. New moisture sensors are discovered automatically, so you can spend less time maintaining dashboards and more time protecting your home.
 
-**Current version: 1.2.0** · Home Assistant 2026.12 or later
+**Current version: 1.2.1** · Home Assistant 2026.12 or later
 
 > ⚠️ **Important:** This is an independently maintained community project provided without warranty or guaranteed support. Install and use it at your own risk. Please review the Disclaimer, Warranty, and Support section before proceeding.
 
@@ -18,7 +18,14 @@ Leak Listener brings your water leak sensors, battery health, alerts and inciden
 - **Customize:** Manage delivery rules, notification targets, physical alarm buttons and monitoring thresholds.
 - **Review:** Browse recent events or export long-term local history.
 
-## What's new in 1.2.0
+## What's new in 1.2.1
+
+- Expand or collapse Notification destinations, Alarm timing and Alert automation manager independently, just like Settings.
+- Clearer separation between the page, section panels and individual sensor cards in Aqua Modern and Slate Professional.
+- Improved contrast across Overview, Sensors, battery rows and alert cards, while keeping the compact layout.
+- Active leak count stays visible in the Alerts section heading even when collapsed.
+
+## Interface & Mobile Experience (1.2.0)
 
 - Mobile-friendly navigation with grouped Sensors and Settings pages.
 - Aqua Modern day mode and Slate Professional night mode; automatic theme following or manual selection.

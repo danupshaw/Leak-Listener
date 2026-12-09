@@ -35,6 +35,12 @@ Live acceptance testing, Marketplace semantic version verification, and screensh
 - [x] Publish meaningful update descriptions from the changelog for HA Settings updates.
 - [ ] Verify the chosen interface on actual mobile and desktop clients, including long names, unknown battery readings and critical override states.
 
+## 1.2.1 — Visual hierarchy and collapsible alerts
+- [x] Independent collapsible Alerts sections; active incident count remains visible in the alert manager heading.
+- [x] Three distinct page, section and item surfaces in both themes; stronger card borders, compact battery rows.
+- [x] Preserve the approved navigation, appearance settings, button and snooze dialog styling, and all protected artwork.
+- [ ] Verify visual contrast and expand/collapse behavior on actual mobile and desktop clients; confirm native update dialog and post-upgrade data.
+
 ## Future (optional)
 - Native HA automation creation/editing bridge for users wanting the standard automation editor; current event-based custom automation extension remains available.
 - Optional smart water shutoff valve with plumbing/roof classification, confirmation, manual override and valve position verification.

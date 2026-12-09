@@ -33,8 +33,23 @@ class Layout(unittest.TestCase):
                        'aria-pressed', 'nav.primary-nav', 'env(safe-area-inset-top',
                        '["selection","photos"]', '["settings","history"]'):
             self.assertIn(marker, js)
-        self.assertIn('leak_listener_static_120', (COMPONENT / "panel.py").read_text())
-        self.assertIn('leak_listener_static_120', js)
+        self.assertIn('leak_listener_static_121', (COMPONENT / "panel.py").read_text())
+        self.assertIn('leak_listener_static_121', js)
+
+    def test_collapsible_alerts_and_surface_hierarchy(self):
+        import re
+        js = (COMPONENT / "leak-listener.js").read_text()
+        self.assertIn('const collapsible=page==="settings"||page==="automations"', js)
+        self.assertIn('section:collapsible', js)
+        self.assertIn('if(collapsible)', js)
+        self.assertIn('"alerts:"+view:view', js)
+        self.assertIn('this._alertStatus.textContent=count?', js)
+        self.assertIn('background:var(--ll-section-surface', js)
+        self.assertIn('background:var(--ll-item-surface', js)
+        for theme in ("aqua", "slate"):
+            css = re.search(r':host\(\[data-theme=' + theme + r'\]\)\{([^}]+)\}', js).group(1)
+            values = dict(re.findall(r'(--[\w-]+):([^;]+)', css))
+            self.assertEqual(len({values[key] for key in ("--primary-background-color", "--ll-section-surface", "--ll-item-surface")}), 3)
 
     def test_protected_icon_blobs(self):
         import hashlib

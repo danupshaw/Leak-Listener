@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 — Visual hierarchy and collapsible alerts
+- Expand or collapse Notification destinations, Alarm timing and Alert automation manager independently, just like Settings.
+- Clearer separation between the page, section panels and individual sensor cards in Aqua Modern and Slate Professional.
+- Improved contrast across Overview, Sensors, battery rows and alert cards, while keeping the compact layout.
+- Active leak count stays visible in the Alerts section heading even when collapsed.
+
 ## 1.2.0 — Interface & Mobile Experience
 - Mobile-friendly navigation with grouped Sensors and Settings pages.
 - Aqua Modern day mode and Slate Professional night mode; automatic theme following or manual selection.
