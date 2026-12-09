@@ -1,4 +1,4 @@
-# Marketplace installation — v1.1.0
+# Marketplace installation — v1.2.0
 
 The GUI build installs all components from custom_components/leak_listener. No CLI, package YAML, JS resource registration, or manual dashboard creation.
 

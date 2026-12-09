@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 — Interface & Mobile Experience
+- Mobile-friendly navigation with grouped Sensors and Settings pages.
+- Aqua Modern day mode and Slate Professional night mode; automatic theme following or manual selection.
+- Compact display by default, with optional Comfortable density.
+- Denser battery list, smaller gauges, visible snooze status and a streamlined segmented snooze dialog.
+- Separate collapsible Monitoring settings and Sensor testing sections; less empty space and improved touch controls.
+- Original otter artwork, existing alarms, settings and history preserved by design.
+
 ## 1.1.0 — battery warning controls and documentation
 - Per-sensor persistent battery warning snoozes: time, level, or first of either.
 - Configurable critical battery override (default 5%; 0 disables it).

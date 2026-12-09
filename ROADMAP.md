@@ -25,12 +25,14 @@ Outstanding installation-specific checks above remain open; the version promotio
 
 Live acceptance testing, Marketplace semantic version verification, and screenshots remain open.
 
-## Next UI refinement release (version to be confirmed)
-- [ ] Separate Testing & monitoring into independent Sensor testing and Monitoring settings cards/sections; preserve recent events placement and existing behavior.
-- [ ] Mobile-first responsive layout: compact navigation, sensible card widths, wrapping, accessible touch targets and no horizontal overflow; test phone, tablet and desktop.
-- [ ] Compress battery rows and gauges; align sensor name, actual battery percentage and warning/snooze state, with compact actions that remain accessible.
-- [ ] Refine battery snooze dialog: compact dropdown, aligned fields, reduced empty space, responsive sizing, accessible labels and focus.
-- [ ] Evaluate visual design concepts before implementation; preserve original mascot, HA theme compatibility, legible warning/critical states, settings and history.
+## 1.2.0 — Interface & Mobile Experience
+- [x] Separate Testing & monitoring into independent Sensor testing and Monitoring settings cards/sections; preserve recent events placement and existing behavior.
+- [x] Mobile-first responsive layout: compact navigation, sensible card widths, wrapping, accessible touch targets and no horizontal overflow; test phone, tablet and desktop.
+- [x] Compress battery rows and gauges; align sensor name, actual battery percentage and warning/snooze state, with compact actions that remain accessible.
+- [x] Refine battery snooze dialog: compact dropdown, aligned fields, reduced empty space, responsive sizing, accessible labels and focus.
+- [x] Evaluate visual design concepts before implementation; preserve original mascot, HA theme compatibility, legible warning/critical states, settings and history.
+- [x] Aqua Modern / Slate Professional appearance; follow HA or manual selection, Compact default and optional Comfortable density per device.
+- [x] Publish meaningful update descriptions from the changelog for HA Settings updates.
 - [ ] Verify the chosen interface on actual mobile and desktop clients, including long names, unknown battery readings and critical override states.
 
 ## Future (optional)

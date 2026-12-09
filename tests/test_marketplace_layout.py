@@ -24,6 +24,29 @@ class Layout(unittest.TestCase):
         self.assertIn('row.append(this.el("span",label),input)', js)
         self.assertIn(".settings-column{display:flex;flex-direction:column", js)
 
+    def test_appearance_and_mobile_layout(self):
+        js = (COMPONENT / "leak-listener.js").read_text()
+        manifest = json.loads((COMPONENT / "manifest.json").read_text())
+        self.assertIn('const LL_VERSION="' + manifest["version"] + '"', js)
+        for marker in ('density:"compact"', 'data-theme=aqua', 'data-theme=slate',
+                       'view==="testing"', 'battery-entry', 'battery-dialog',
+                       'aria-pressed', 'nav.primary-nav', 'env(safe-area-inset-top',
+                       '["selection","photos"]', '["settings","history"]'):
+            self.assertIn(marker, js)
+        self.assertIn('leak_listener_static_120', (COMPONENT / "panel.py").read_text())
+        self.assertIn('leak_listener_static_120', js)
+
+    def test_protected_icon_blobs(self):
+        import hashlib
+        expected = {"assets/icon.png": "74d9a0b771ffe9e5d625f915058d6de950e59b67",
+                    "custom_components/leak_listener/brand/icon.png": "74d9a0b771ffe9e5d625f915058d6de950e59b67",
+                    "assets/icon-outline.png": "8208b1728017d6f58755c8e4a059914e84711d5f",
+                    "assets/icon-retro.png": "6c749dbcc0bbed1cfadc6b89e2f96cd548aedd8e"}
+        for path, digest in expected.items():
+            data = (ROOT / path).read_bytes()
+            blob = b"blob " + str(len(data)).encode() + b"\\0" + data
+            self.assertEqual(hashlib.sha1(blob).hexdigest(), digest, path)
+
     def test_no_household_services_bundled(self):
         for path in COMPONENT.rglob("*"):
             if path.is_file() and path.suffix in {".py", ".js", ".json", ".yaml"}:

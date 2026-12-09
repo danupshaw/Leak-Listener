@@ -1,5 +1,7 @@
 # Home Assistant release requirements
 
+**Protected branding:** Never change, regenerate, crop, compress, rename, or replace the main repository or integration icon without Dan Upshaw's explicit permission. Keep all approved artwork intact. Verify the icon Git blob hashes before release. Publish concise, version-specific GitHub Release notes suitable for the Home Assistant Settings → Updates dialog.
+
 Apply this checklist to every update distributed to users, including hotfixes. Record the results in the release issue, pull request or GitHub Release notes.
 
 1. Choose one release number (X.Y.Z). Synchronize the integration manifest, dashboard version shown to users, distribution metadata, and bundled assets wherever the project declares a version. Check the built package as well as the source. Keep storage schema versions independent of release numbers.
@@ -11,3 +13,4 @@ Apply this checklist to every update distributed to users, including hotfixes. R
 ## Marketplace update notes
 
 For every Marketplace release, including hotfixes, put a short, user-facing summary in the GitHub Release body and the same text near the top of the README in the tagged commit. Include the release number and concrete changes. Lead with any required user action or breaking change. Before installing on the upgrade test instance, open **Settings → Updates**, select the pending project update, and verify that its dialog displays the expected version and summary. Record the result with the other release checks. If the dialog cannot be inspected, record that verification as pending.
+

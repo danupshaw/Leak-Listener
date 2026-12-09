@@ -32,4 +32,7 @@ jobs:
             echo "Release $version already exists; leaving it unchanged."
             exit 0
           fi
-          gh release create "$version" --target "$GITHUB_SHA" --title "Leak Listener $version" --notes "See CHANGELOG.md for release details." --latest
+          notes=$(mktemp)
+          awk -v version="$version" '/^## / {if (found) exit; if ($2==version) {found=1; print; next}} found {print}' CHANGELOG.md > "$notes"
+          test -s "$notes"
+          gh release create "$version" --target "$GITHUB_SHA" --title "Leak Listener $version" --notes-file "$notes" --latest

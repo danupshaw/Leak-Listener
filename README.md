@@ -6,7 +6,7 @@
 
 Leak Listener brings your water leak sensors, battery health, alerts and incident history together in one place. New moisture sensors are discovered automatically, so you can spend less time maintaining dashboards and more time protecting your home.
 
-**Current version: 1.1.0** · Home Assistant 2026.12 or later
+**Current version: 1.2.0** · Home Assistant 2026.12 or later
 
 > ⚠️ **Important:** This is an independently maintained community project provided without warranty or guaranteed support. Install and use it at your own risk. Please review the Disclaimer, Warranty, and Support section before proceeding.
 
@@ -18,7 +18,18 @@ Leak Listener brings your water leak sensors, battery health, alerts and inciden
 - **Customize:** Manage delivery rules, notification targets, physical alarm buttons and monitoring thresholds.
 - **Review:** Browse recent events or export long-term local history.
 
-## What's new in 1.1.0
+## What's new in 1.2.0
+
+- Mobile-friendly navigation with grouped Sensors and Settings pages.
+- Aqua Modern day mode and Slate Professional night mode; automatic theme following or manual selection.
+- Compact display by default, with optional Comfortable density.
+- Denser battery list, smaller gauges, visible snooze status and a streamlined segmented snooze dialog.
+- Separate collapsible Monitoring settings and Sensor testing sections; less empty space and improved touch controls.
+- Original otter artwork, existing alarms, settings and history preserved by design.
+
+Choose your appearance in **Settings → Appearance**. Compact is the default; appearance is saved locally for each browser/device. The existing battery snooze and critical override work as before.
+
+## Battery warning snoozes (1.1.0)
 
 Snooze an individual low-battery warning for a selected number of days, until charge reaches a lower percentage, or whichever happens first. Example: at 17%, snooze until 10%. The true reading stays visible, and you can edit or cancel the snooze. In Settings & History, configure the critical override (5% by default, 0 disables it). The override ends a snooze at or below its threshold. Leak alarms and other sensor-health warnings remain independent. Existing notifications already delivered may need manual dismissal.
 
@@ -36,11 +47,11 @@ For updates, open the Marketplace repository page, choose **Update information**
 | View | What you can do |
 | --- | --- |
 | Overview | Check leak protection, battery readings and battery snoozes. |
-| Sensor Selection | Choose what is displayed; hiding a sensor does not disable monitoring. |
-| Sensor Photos | Add or enlarge location photos. |
-| Automations | Configure, pause and test delivery rules. |
-| Settings & History | Adjust monitoring and alarm timing, assign buttons, test sensors and see recent events. |
-| Long-term History | Search and export archived events. |
+| Sensors → Sensor selection | Choose what is displayed; hiding a sensor does not disable monitoring. |
+| Sensors → Sensor photos | Add or enlarge location photos. |
+| Alerts | Configure, pause and test delivery rules. |
+| Settings | Adjust monitoring and alarm timing, assign buttons, test sensors and see recent events. |
+| Settings → Long-term history | Search and export archived events. |
 
 ## Troubleshooting and safety
 
