@@ -52,6 +52,10 @@ Leak Listener is supplementary protection, not a substitute for independent phys
 
 [Outline mascot](assets/icon-outline.png) · [Retro mascot](assets/icon-retro.png)
 
+## Marketplace update notes
+
+For a Marketplace update, open **Settings → Updates** in Home Assistant and select the pending update. The release summary gives the new version, what changed, and any steps you need to take. Each future Marketplace release will include the same versioned summary in this README.
+
 ## ⚠️ Disclaimer, Warranty, and Support
 
 This project is independently developed and maintained on a voluntary basis. It is made available to the community in the hope that others will find it useful.
